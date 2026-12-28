@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero.png" width="850" alt="The Edgelume taskbar with the calendar open">
+  <img src="assets/readme/hero.png" width="850" alt="The Edgelume taskbar on a dark desktop">
 </p>
 
 Edgelume replaces the Windows taskbar with one you can make your own. It's one small file, there is nothing to install, and you can go back to the Windows taskbar any time.
