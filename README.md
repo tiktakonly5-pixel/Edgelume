@@ -27,7 +27,7 @@ Edgelume replaces the Windows taskbar with one you can make your own. It's one s
 
 > **Windows shows a blue warning?** The app isn't signed yet. Press **More info**, then **Run anyway**.
 
-This is a beta. It was tested on Windows 10, but not on Windows 11 yet.
+Tested on Windows 10, not on Windows 11 yet.
 
 ## What it does
 
