@@ -62,7 +62,7 @@ Colours, corners, sizes, fonts, icons, animations: you can change nearly everyth
 | **Taskbar is gone?** | Run `Edgelume.exe --restore` |
 | **Your settings** | Saved on your PC, in `%LOCALAPPDATA%\Edgelume` |
 
-Edgelume has no account and no ads. It goes online for things like weather, updates and the services you add.
+Edgelume has no account and no ads. It goes online for things like weather, updates and the services you add. More in the [privacy policy](PRIVACY.md).
 
 ## Build it
 

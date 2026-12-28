@@ -186,6 +186,10 @@ pub fn autostart(on: bool) {
     if crate::dry(&format!("start with Windows {on}")) {
         return;
     }
+    if crate::store::family().is_some() {
+        let _ = crate::store::autostart(on);
+        return;
+    }
     let exe = std::env::current_exe().unwrap_or_default().display().to_string();
     let ok = if on { set_task(TASK, &exe, "--bar") } else { drop_task(TASK) };
     unsafe {
@@ -201,11 +205,14 @@ fn in_run_list() -> bool {
     unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("Edgelume"), RRF_RT_REG_SZ, None, None, None) == ERROR_SUCCESS }
 }
 pub fn autostart_on() -> bool {
+    if crate::store::family().is_some() {
+        return crate::store::autostart_on();
+    }
     in_run_list() || tasks().is_ok_and(|f| unsafe { f.GetTask(&BSTR::from(TASK)).is_ok() })
 }
 // older versions were in the slow list
 pub fn start_sooner() {
-    if in_run_list() {
+    if crate::store::family().is_none() && in_run_list() {
         autostart(true);
     }
 }

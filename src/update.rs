@@ -6,7 +6,7 @@ use std::{
     thread::Thread,
     time::{Duration, Instant},
 };
-use windows::Win32::{Foundation::ERROR_SUCCESS, Storage::Packaging::Appx::GetCurrentPackageFamilyName, UI::Shell::*};
+use windows::Win32::UI::Shell::*;
 
 const REPO: &str = "tiktakonly5-pixel/Edgelume";
 const EVERY: u64 = 30 * 60;
@@ -25,11 +25,8 @@ fn test(name: &str) -> Option<String> {
     if cfg!(debug_assertions) { std::env::var(name).ok() } else { None }
 }
 
-// only set for the Store version
-pub fn store() -> Option<String> {
-    let (mut b, mut n) = ([0u16; 256], 256u32);
-    let ok = unsafe { GetCurrentPackageFamilyName(&mut n, Some(windows::core::PWSTR(b.as_mut_ptr()))) } == ERROR_SUCCESS;
-    ok.then(|| String::from_utf16_lossy(&b[..(n as usize).saturating_sub(1)])).or_else(|| test("EDGELUME_FAMILY"))
+fn store() -> Option<String> {
+    crate::store::family().or_else(|| test("EDGELUME_FAMILY"))
 }
 
 // 1.2.0 > 1.2.0-beta.3 > 1.2.0-beta.2

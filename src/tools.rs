@@ -22,7 +22,12 @@ pub fn set_dark(on: bool) {
     }
     unsafe {
         let v = (!on) as u32;
+        let store = crate::store::family().is_some();
         for n in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
+            if store {
+                crate::store::write(&format!("HKCU\\{}", LOOK.display()), &n.display().to_string(), v);
+                continue;
+            }
             let _ = RegSetKeyValueW(HKEY_CURRENT_USER, LOOK, n, REG_DWORD.0, Some(&v as *const _ as _), 4);
         }
         let _ = SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize));

@@ -16,6 +16,7 @@ mod counts;
 mod custom;
 mod desktop;
 mod still;
+mod store;
 mod faces;
 mod find;
 mod float;
@@ -268,6 +269,11 @@ fn main() {
         }
         return;
     }
+    #[cfg(debug_assertions)]
+    if has("--store-check") {
+        let a: Vec<String> = std::env::args().collect();
+        return store::check(&a[2], a.len() > 3);
+    }
     if has("--restore") {
         let mut c = Config::load();
         if c.enabled {
@@ -287,8 +293,9 @@ fn main() {
         taskbar::autostart(false);
         return tell_settings();
     }
-    if has("--bar") || has("--preview") {
-        if has("--bar") && !Config::load().enabled {
+    let bar = has("--bar") || store::signed_in();
+    if bar || has("--preview") {
+        if bar && !Config::load().enabled {
             return;
         }
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_bar(has("--preview"))));

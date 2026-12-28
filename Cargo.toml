@@ -19,7 +19,7 @@ webview2-com = "0.39.1"
 version = "0.62"
 features = [
   "Data_Xml_Dom", "Devices_Bluetooth", "Devices_Enumeration", "Devices_Radios", "Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Control", "Media_Ocr",
-  "Networking_Connectivity", "Storage_Streams", "System", "UI_Composition", "UI_Composition_Desktop", "UI_ViewManagement", "Graphics", "Win32_System_WinRT", "Win32_System_WinRT_Composition", "Win32_System_WinRT_Graphics_Direct2D", "UI_Notifications", "UI_Notifications_Management", "Win32_Networking_WinHttp",
+  "ApplicationModel", "ApplicationModel_Activation", "Networking_Connectivity", "Storage_Streams", "System", "UI_Composition", "UI_Composition_Desktop", "UI_ViewManagement", "Graphics", "Win32_System_WinRT", "Win32_System_WinRT_Composition", "Win32_System_WinRT_Graphics_Direct2D", "UI_Notifications", "UI_Notifications_Management", "Win32_Networking_WinHttp",
   "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Globalization",
   "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
   "Win32_Graphics_DirectComposition", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
