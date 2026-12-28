@@ -1,4 +1,4 @@
-// A glass window of its own, away from the bar: the window switcher and notifications live in one
+// Glass window for Alt + Tab and notifications
 use crate::{bar::*, blur::Blur, custom::*, geom::*, gfx::*, icons::*, theme::*, thumbs::*, ui::*, Ev};
 use std::time::Instant;
 use windows::{
@@ -36,14 +36,13 @@ impl Float {
         Ok(Float { hwnd, surf, ui, thumbs: Thumbs::default(), mon: RECT::default(), at: (0, 0), on: false, dirty: false, ready: false, last: Instant::now(), blur })
     }
 
-    // the screen it shows up on. Returns its size as if it had 96 dpi
     pub fn choose(&mut self, m: HMONITOR) -> (f32, f32) {
         unsafe {
             let m = if m.is_invalid() { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) } else { m };
             let mut i = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(m, &mut i);
             self.mon = i.rcMonitor;
-            // one row less, or it would look like a program in full screen
+            // 1 px less, or it counts as full screen
             self.blur.room = RECT { top: self.mon.top + 1, ..self.mon };
             let (mut x, mut y) = (96, 96);
             let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
@@ -53,7 +52,6 @@ impl Float {
         ((self.mon.right - self.mon.left) as f32 / k, (self.mon.bottom - self.mon.top) as f32 / k)
     }
 
-    // left upper corner on that screen and size
     pub fn place(&mut self, x: f32, y: f32, w: f32, h: f32) {
         let k = self.ui.scale;
         let at = (self.mon.left + (x * k).round() as i32, self.mon.top + (y * k).round() as i32);
@@ -70,7 +68,7 @@ impl Float {
         }
     }
 
-    // call it after something was drawn, so there is never an empty window
+    // only show it after drawing
     pub fn show(&mut self, on: bool) {
         if on == self.on {
             return;
@@ -103,10 +101,10 @@ impl Float {
         }
     }
 
-    // is the screen ready for the next picture. A window that was hidden may never get to hear that
+    // ready for the next frame
     pub fn free(&mut self) -> bool {
-        // Take the signal even when nobody asks for it. Left over ones let pictures pile up
-        // on the graphics card, and then everything else on the screen waits behind them
+        // Always take the signal,
+        // or frames pile up
         while unsafe { WaitForSingleObject(self.surf.wait, 0) } == WAIT_OBJECT_0 {
             self.ready = true;
         }
@@ -128,8 +126,7 @@ impl Float {
         self.dirty |= self.ui.busy;
     }
 
-    // the panel everything lies on, a = how much of it is there already
-    // soft = the part with blur behind it
+    // a = opacity, soft = blurred part
     pub fn glass(&mut self, th: &Theme, real: bool, r: R, soft: R, rad: Rad, a: f32) {
         slab(&self.ui.pen, th, r, rad, a, false);
         let m = self.ui.pen.at();
@@ -137,7 +134,7 @@ impl Float {
         self.blur.place(q, rad.times(m.M11), th.glass && real && a > 0.45);
     }
 
-    // live picture of a window in the area r. view = the panel around it
+    // live preview in r
     pub fn picture(&mut self, src: isize, r: R, view: R, rad: f32) {
         live_picture(&mut self.thumbs, &self.surf, self.hwnd, &self.ui.pen, src, r, view, rad);
     }
@@ -191,8 +188,8 @@ pub fn live_picture(t: &mut Thumbs, s: &Surface, dest: HWND, pen: &Pen, src: isi
     t.put(s, dest, src, px(r), px(view), rad * m.M11, pen.alpha);
 }
 
-// The small x of windows and notifications: a real square, red under the mouse
-// how far the X has to move in, so that its box stays inside a very round corner
+// Close button, red on hover
+// inset for round corners
 pub fn inset(r: Rad, room: f32) -> f32 {
     let k = if CORNER.get() == 1 { 0.4 } else { 0.293 };
     (r.0[1] * k - room).max(0.0).round()

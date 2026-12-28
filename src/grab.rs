@@ -1,4 +1,4 @@
-// Freezes the picture on all screens, so text, a colour or an area can be taken from it
+// Freeze the screen to pick text, colours or an area
 use crate::{apps, geom::*, gfx::*, icons::*, pics::*, ui::*, wallpaper::*};
 use std::{
     rc::Rc,
@@ -40,7 +40,6 @@ pub struct Grab {
     shot: Rgba,
     // the picture on the graphics card
     bmp: Option<ID2D1Bitmap1>,
-    // windows from front to back, and every screen
     wins: Vec<R>,
     mons: Vec<(R, f32)>,
     from: Option<(f32, f32)>,
@@ -169,7 +168,6 @@ impl Grab {
         } else {
             let to = self.area(m);
             let to = [to.x, to.y, to.r(), to.b()];
-            // glides from window to window, but follows the hand at once
             let free = self.from.is_none() && self.reading.is_none();
             for (s, t) in self.x.iter_mut().zip(to) {
                 if free && self.born.x > 0.03 {
@@ -205,7 +203,6 @@ impl Grab {
                 self.ui.pen.text(&s, q.cx(), q.cy(), 12.0 * k, 600, C::w(a), Al::M);
             }
         }
-        // what to do, at the top of the screen in use
         if self.reading.is_none() {
             let (d, s) = match self.tool {
                 Tool::Text => (SCAN, "Drag over the text you want, or click a whole window"),
@@ -214,7 +211,6 @@ impl Grab {
             };
             let (n, e) = (self.ui.pen.tw(s, 13.0 * k, 500), self.ui.pen.tw("Esc", 11.0 * k, 600) + 14.0 * k);
             let w = 44.0 * k + n + 14.0 * k + e + 10.0 * k;
-            // out of the way when the mouse comes close
             let near = m.1 < mon.y + 110.0 * k && (m.0 - mon.cx()).abs() < w / 2.0 + 60.0 * k;
             let v = self.ui.go(id("grab-hint"), if near { 0.0 } else { 1.0 }, SNAP) * a;
             let q = R::mid(mon.cx().round(), mon.y + 44.0 * k - 16.0 * k * (1.0 - v), w, 42.0 * k);
@@ -232,14 +228,13 @@ impl Grab {
         self.ui.end(true);
     }
 
-    // the pixels around the mouse, big enough to see each one
+    // zoom
     fn loupe(&mut self, m: (f32, f32), mon: R, k: f32, a: f32) {
         const N: f32 = 13.0;
         let cell = (11.0 * k).round();
         let side = cell * N;
         let (w, h) = (side, side + 44.0 * k);
         let off = 26.0 * k;
-        // on the other side of the mouse near the edges
         let x = if m.0 + off + w < mon.r() - 6.0 { m.0 + off } else { m.0 - off - w };
         let y = if m.1 + off + h < mon.b() - 6.0 { m.1 + off } else { m.1 - off - h };
         let r = R::new(x.round(), y.round(), w, h);
@@ -322,7 +317,6 @@ fn windows(x: i32, y: i32) -> Vec<R> {
     v
 }
 
-// takes over all screens until something was picked
 pub fn go(g: &Rc<Gfx>, tool: Tool) -> Got {
     if crate::dry(&format!("tool {tool:?}")) {
         return Got::Nothing;
@@ -363,7 +357,6 @@ pub fn go(g: &Rc<Gfx>, tool: Tool) -> Got {
             }
             for e in crate::events() {
                 if e.hwnd != hwnd {
-                    // for the bar, when it is its turn again
                     keep.push(e);
                     continue;
                 }
@@ -424,9 +417,9 @@ pub fn save(p: &Rgba) -> Option<String> {
     Some(f)
 }
 
-// the text in a picture, read by Windows itself
+// text recognition from Windows
 pub fn read(p: &Rgba) -> Result<String> {
-    // letters on a screen are small for it, twice the size gives far better results
+    // 2x is much better for small text
     let most = OcrEngine::MaxImageDimension()?.min(9000);
     let k = if p.w.max(p.h) * 2 + 100 < most && p.w as u64 * p.h as u64 <= 6_000_000 { 2 } else { 1 };
     let (px, w, h) = ready(p, k);
@@ -448,7 +441,6 @@ pub fn read(p: &Rgba) -> Result<String> {
     Ok(join(rows))
 }
 
-// It likes to tear a line in two where there is a bigger gap
 fn join(rows: Vec<(R, String)>) -> String {
     let mut out: Vec<(R, String)> = vec![];
     for (b, t) in rows {
@@ -469,7 +461,6 @@ fn join(rows: Vec<(R, String)>) -> String {
     out.into_iter().map(|r| r.1).collect::<Vec<_>>().join("\r\n")
 }
 
-// k times as big, dark on light, with some empty space around
 fn ready(p: &Rgba, k: u32) -> (Vec<u8>, u32, u32) {
     let pad = 12 * k;
     let (w, h) = (p.w * k + pad * 2, p.h * k + pad * 2);
@@ -492,7 +483,7 @@ fn ready(p: &Rgba, k: u32) -> (Vec<u8>, u32, u32) {
     (out, w, h)
 }
 
-// Chinese and Japanese have no spaces between their signs
+// no spaces in Chinese and Japanese
 fn close(s: &str) -> String {
     let c: Vec<char> = s.chars().collect();
     let wide = |c: Option<&char>| c.is_some_and(|c| matches!(*c as u32, 0x3000..=0x30ff | 0x3400..=0x9fff | 0xff00..=0xffef));
@@ -537,7 +528,6 @@ mod tests {
     #[test]
     fn torn_lines() {
         let l = |x, y, w, t: &str| (R::new(x, y, w, 20.0), t.to_string());
-        // a small gap belongs together, the next column and the next line don't
         let v = vec![l(0.0, 0.0, 100.0, "let total"), l(130.0, 2.0, 80.0, "= 5"), l(500.0, 0.0, 80.0, "side"), l(0.0, 30.0, 90.0, "next")];
         assert_eq!(join(v), "let total = 5\r\nside\r\nnext");
     }

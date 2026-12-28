@@ -1,5 +1,5 @@
-// Windows travel into their icon when they get minimized, and back out of it.
-// A clear layer over the screen shows a picture of the window, the real one is hidden or shown behind that
+// Minimize animation.
+// A picture moves, the real window is hidden behind it
 use crate::{apps, bar::*, config::Config, float::Float, geom::*, gfx::*, thumbs::Thumbs, warp};
 use std::{
     cell::{Cell, RefCell},
@@ -24,16 +24,15 @@ use windows::{
 
 thread_local! {
     static ON: Cell<(bool, bool)> = const { Cell::new((false, false)) };
-    // window, away or back, whether we have to fight for the keyboard
+    // window, away, take the keyboard
     static WISH: RefCell<Vec<(isize, bool, bool)>> = const { RefCell::new(vec![]) };
-    // the window on its way, and whether it goes away
     static HEAD: Cell<(isize, bool)> = const { Cell::new((0, false)) };
     static WENT: RefCell<Vec<isize>> = const { RefCell::new(vec![]) };
-    // windows that took the mouse (true) or let go of it
+    // true = took the mouse
     static HELD: RefCell<Vec<(isize, bool)>> = const { RefCell::new(vec![]) };
 }
 
-// true = it will be done here, with a picture of it on its way
+// true = we animate it
 pub fn ask(h: isize, away: bool, bring: bool) -> bool {
     let (out, back) = ON.get();
     if !(if away { out } else { back }) || away && fills(h) {
@@ -43,7 +42,7 @@ pub fn ask(h: isize, away: bool, bring: bool) -> bool {
     true
 }
 
-// where a window is going right now, true = away
+// true = away
 pub fn heads(h: isize) -> Option<bool> {
     let wish = WISH.with_borrow(|v| v.iter().rev().find(|w| w.0 == h).map(|w| w.1));
     wish.or_else(|| Some(HEAD.get()).filter(|j| j.0 == h).map(|j| j.1))
@@ -60,7 +59,7 @@ unsafe extern "system" fn on_hold(_: HWINEVENTHOOK, e: u32, h: HWND, _: i32, _: 
     HELD.with_borrow_mut(|v| v.push((top.0 as isize, e == EVENT_SYSTEM_CAPTURESTART)));
 }
 
-// is the mouse on the button that minimizes it
+// mouse on the minimize button
 fn on_button(h: isize, r: &RECT) -> bool {
     #[cfg(debug_assertions)]
     if std::env::var_os("EDGELUME_BUTTON").is_some() {
@@ -78,15 +77,14 @@ fn on_button(h: isize, r: &RECT) -> bool {
         if GetAncestor(WindowFromPoint(p), GA_ROOT).0 as isize != h {
             return false;
         }
-        // Some programs draw their buttons themselves. And Windows calls most of its own button
-        // the title when somebody else asks, it still counts with the narrow ones from long ago
+        // Some apps draw their own buttons
         let z = zone(h, r);
         hit as u32 == HTMINBUTTON || (hit as u32 == HTCLIENT || hit as u32 == HTCAPTION) && p.x > z.left && p.x < z.right && p.y >= z.top && p.y < z.bottom
     }
 }
 
-// A tap on a touchpad presses and lets go at the same moment, that is too late to get ready.
-// So a thread looks whether the mouse comes near the button. It sleeps longer the further away it is
+// Touchpad taps are too fast,
+// so watch when the mouse gets close
 static ZONE: Mutex<Option<RECT>> = Mutex::new(None);
 static HOVER: AtomicBool = AtomicBool::new(false);
 static WATCH: AtomicBool = AtomicBool::new(false);
@@ -109,7 +107,6 @@ fn watch() {
             if p != old {
                 still = Instant::now();
             }
-            // a mouse that was left there has nothing to say
             let rests = still.elapsed().as_secs() >= 8;
             let over = far == Some(0);
             if HOVER.swap(over, Ordering::Relaxed) != over || over && !rests {
@@ -151,7 +148,6 @@ fn screen(r: &RECT) -> (HMONITOR, RECT, RECT) {
     }
 }
 
-// what people see of it, on the desktop
 fn place(h: isize) -> Option<RECT> {
     let h = HWND(h as _);
     let mut r = RECT::default();
@@ -164,7 +160,7 @@ fn place(h: isize) -> Option<RECT> {
     (wide(&r).0 > 60 && wide(&r).1 > 40).then_some(r)
 }
 
-// games and films in full screen are left alone
+// not in full screen games
 fn fills(h: isize) -> bool {
     place(h).is_some_and(|r| {
         let m = screen(&r).1;
@@ -184,13 +180,12 @@ fn home(h: isize) -> RECT {
     if p.flags.contains(WPF_RESTORETOMAXIMIZED) {
         return work;
     }
-    // these numbers start at the free part of the screen, and count the invisible edge
+    // has an invisible edge
     let edge = ((wide(&n).0 as f32 - w) / 2.0).max(0.0) as i32;
     let (x, y) = (n.left + edge + work.left - m.left, n.top + work.top - m.top);
     RECT { left: x, top: y, right: x + w as i32, bottom: y + tall as i32 }
 }
 
-// a picture in memory that can go to another thread
 struct Dib {
     dc: HDC,
     bmp: HBITMAP,
@@ -216,7 +211,7 @@ impl Dib {
     fn data(&self) -> &[u8] {
         unsafe { std::slice::from_raw_parts(self.px as *const u8, (self.w * self.h * 4) as usize) }
     }
-    // a window that never drew anything has no picture
+    // never drawn, no picture
     fn empty(&self) -> bool {
         let d = self.data();
         let n = (d.len() / 4 / 997).max(1);
@@ -233,7 +228,6 @@ impl Drop for Dib {
     }
 }
 
-// the picture of a window, on the graphics card already if that worked
 enum Shot {
     Card(ID3D11Texture2D),
     Memory(Dib),
@@ -262,7 +256,6 @@ enum Step {
     // the picture is still being taken
     Look,
     Move,
-    // the real window is coming, ours stays until it is there
     Land,
 }
 
@@ -270,7 +263,6 @@ struct Job {
     win: isize,
     out: bool,
     bring: bool,
-    // the real one is still open, below its picture
     open: bool,
     from: R,
     to: R,
@@ -282,15 +274,13 @@ struct Job {
     step: Step,
     since: Instant,
     pic: Option<warp::Pic>,
-    // pictures drawn while the live one is still there
     warm: u8,
     // the live one is on the screen
     seen: Arc<AtomicBool>,
     news: Receiver<Option<Shot>>,
 }
 
-// The mouse is on its button: a live picture waits behind the window, so there is no hole when it goes,
-// and the picture for the way is there already
+// Get the picture ready while hovering
 struct Early {
     win: isize,
     r: RECT,
@@ -301,12 +291,11 @@ struct Early {
     news: Receiver<Option<Shot>>,
     pic: Option<Shot>,
 }
-// an older picture could look different from what is in the window now
+// the old picture can be wrong
 const FRESH: Duration = Duration::from_millis(700);
 
 struct Layer {
     f: Float,
-    // a window outside of every screen, only there to take pictures
     dark: HWND,
     stage: Surface,
     model: Thumbs,
@@ -319,15 +308,13 @@ pub struct Fly {
     hook: HWINEVENTHOOK,
     hold: HWINEVENTHOOK,
     early: Option<Early>,
-    // the mouse rests on the button for too long
     tired: bool,
-    // the window that Windows doesn't animate right now, and where it is
     quiet: isize,
     spot: (isize, RECT),
     homes: HashMap<isize, RECT>,
     // when the last trip was over
     rested: Option<Instant>,
-    // the picture of the window that went last, it looks the same when it comes back
+    // last picture, reused on the way back
     kept: Option<(isize, RECT, warp::Pic)>,
 }
 
@@ -358,7 +345,7 @@ impl Fly {
         }
     }
 
-    // Windows would play its own animation at the same time
+    // Windows would animate too
     fn hush(&mut self, h: isize) -> bool {
         if h != self.quiet {
             calm(self.quiet, false);
@@ -390,9 +377,8 @@ impl Fly {
         }
     }
 
-    // the window on its way, whether it goes away, and where it is when it is open
     pub fn trip(&self) -> Option<(isize, bool, RECT)> {
-        // Windows stands still for a moment while it takes the picture, so nothing starts before that
+        // taking a picture blocks, do it first
         self.job.as_ref().map(|j| (j.win, j.out != (j.step == Step::Look), j.place))
     }
     pub fn on(&self) -> bool {
@@ -408,7 +394,7 @@ impl Fly {
         }
     }
 
-    // where = the icon of a window for the screen it is on. Returns the window whose icon should hop
+    // returns the window whose icon hops
     pub fn step(&mut self, sh: &Shared, bars: &[HWND], place_of: &dyn Fn(isize, RECT) -> R) -> Option<isize> {
         for (h, down) in HELD.take() {
             if !down {
@@ -422,8 +408,8 @@ impl Fly {
             }
         }
         self.hover(sh);
-        // A picture as big as the screen is not needed for long. But making it takes a while,
-        // so it stays for somebody who opens and closes windows all the time
+        // Big and slow to make,
+        // so keep it a while
         if self.job.is_none() && self.early.is_none() && self.rested.is_some_and(|t| t.elapsed().as_secs() >= 8) {
             (self.rested, self.kept) = (None, None);
             if let Some(l) = &mut self.l {
@@ -431,7 +417,6 @@ impl Fly {
             }
         }
         let went = WENT.take();
-        // it moved, or the button was let go somewhere else
         if self.early.as_ref().is_some_and(|e| Instant::now() > e.until || !went.contains(&e.win) && place(e.win).is_some_and(|r| r != e.r)) {
             self.lie();
         }
@@ -496,7 +481,6 @@ impl Fly {
         }
     }
 
-    // the live picture goes right behind its window
     fn stand(&mut self, sh: &Shared, win: isize, r: RECT) {
         if self.l.is_none() {
             self.l = Layer::new(sh).ok();
@@ -534,10 +518,9 @@ impl Fly {
         }
         let old = self.kept.take().filter(|k| !out && k.0 == win && k.1 == r).map(|k| k.2);
         let Some(l) = &mut self.l else { return false };
-        // first a live picture in its place, everything else can come after that
         let (from, whole) = if early.is_some() { l.spot(&r) } else { l.copy(if out { win } else { 0 }, r, if open { Some(HWND(win as _)) } else { bars.first().copied() }) };
-        // Behind the bar, in front of all the rest. But a new layer is empty for one picture,
-        // so it waits behind the window as long as that is still there
+        // A new layer is empty for one frame,
+        // so wait behind the window
         let over = bars.first().copied();
         if !open {
             l.under(over);
@@ -601,7 +584,7 @@ impl Fly {
         let c = &sh.cfg;
         let mut hop = None;
         let mut a = 1.0;
-        // The live one stays until ours is on the screen, a slow graphics card needs a while for the first one
+        // keep the live one until ours is up
         if j.step == Step::Move && j.out && (j.warm < 2 || j.open) {
             j.warm = (j.warm + 1).min(2);
             l.f.thumbs.keep(j.win);
@@ -624,7 +607,6 @@ impl Fly {
         if j.step == Step::Land {
             let there = unsafe { !IsIconic(HWND(j.win as _)).as_bool() };
             let ms = j.since.elapsed().as_millis() as f32;
-            // the fade starts when the window had time to draw itself
             if there && j.x < 2.0 && ms > 60.0 || ms > 700.0 && j.x < 2.0 {
                 j.x = 2.0;
                 j.since = Instant::now();
@@ -646,7 +628,7 @@ impl Fly {
         hop
     }
 
-    // whatever is on its way arrives at once
+    // finish at once
     fn finish(&mut self) {
         let Some(mut j) = self.job.take() else { return };
         HEAD.set((0, false));
@@ -719,7 +701,6 @@ impl Layer {
         }
     }
 
-    // a box on the desktop as it is on the layer
     fn local(&self, whole: &RECT, r: R) -> R {
         let k = self.f.ui.scale;
         R::new((r.x - whole.left as f32) / k, (r.y - whole.top as f32 - 1.0) / k, r.w / k, r.h / k)
@@ -730,8 +711,8 @@ impl Layer {
         (self.local(&whole, R::new(r.left as f32, r.top as f32, wide(r).0 as f32, wide(r).1 as f32)), whole)
     }
 
-    // Covers the screen of r, with a live picture of the window in its place. 0 = without one.
-    // front = the window it stays behind
+    // Covers the screen r. 0 = no picture.
+    // front = window above it
     fn copy(&mut self, win: isize, r: RECT, front: Option<HWND>) -> (R, RECT) {
         let (w, h) = self.f.choose(screen(&r).0);
         let k = self.f.ui.scale;
@@ -744,7 +725,6 @@ impl Layer {
         }
         self.f.end();
         if front.is_some() && !self.f.on {
-            // it goes to its place first, or it would lie over everything for a moment
             self.under(front);
             self.f.on = true;
             unsafe {
@@ -773,7 +753,6 @@ impl Layer {
             seen.store(true, Ordering::Relaxed);
             let _ = PostMessageW(Some(HWND(over as _)), WM_NULL, WPARAM(0), LPARAM(0));
             let d = Dib::new(w, h).filter(|d| {
-                // 2 = everything that Windows itself would show of it
                 let ok = PrintWindow(HWND(dark as _), d.dc, PRINT_WINDOW_FLAGS(2)).as_bool();
                 let _ = GdiFlush();
                 ok

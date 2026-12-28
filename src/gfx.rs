@@ -48,13 +48,12 @@ pub struct Gfx {
     paths: RefCell<HashMap<(usize, u32, u32), ID2D1PathGeometry1>>,
     grads: RefCell<HashMap<[u32; 8], ID2D1LinearGradientBrush>>,
     boxes: RefCell<HashMap<[i32; 7], ID2D1PathGeometry1>>,
-    // what the user picked: a font of the PC (empty = ours), its capitals, how big and how bold
+    // font (empty = ours), cap height, size, weight
     font: RefCell<(Vec<u16>, f32)>,
     text: Cell<(f32, i32)>,
     caps: RefCell<HashMap<String, f32>>,
     pub round: ID2D1StrokeStyle1,
     pub flat: ID2D1StrokeStyle1,
-    // ends in a point, for the digits of an alarm clock
     pub sharp: ID2D1StrokeStyle1,
     covers: RefCell<Vec<(std::sync::Arc<crate::wallpaper::Rgba>, ID2D1Bitmap1)>>,
     pub lost: Cell<bool>,
@@ -76,14 +75,14 @@ fn rr(r: R, rad: f32) -> D2D1_ROUNDED_RECT {
 }
 
 thread_local! {
-    // how corners are drawn: 0 round, 1 smooth like on a phone, 2 cut off
+    // 0 round, 1 smooth, 2 cut
     pub static CORNER: Cell<u8> = const { Cell::new(0) };
-    // every box of the last picture, for checking that corners fit into each other
+    // for the corner test
     #[cfg(debug_assertions)]
     static SEEN: RefCell<Vec<(char, R, Rad, f32)>> = const { RefCell::new(vec![]) };
 }
 
-// one colour, or two from top to bottom
+// one or two colours
 #[derive(Clone, Copy)]
 enum Ink {
     One(C),
@@ -154,7 +153,6 @@ impl Gfx {
         l
     }
 
-    // the same in another font, and how tall its capitals are
     fn lay_in(&self, font: &str, s: &str, size: f32, maxw: f32) -> (Laid, f32) {
         let name: Vec<u16> = if font.is_empty() { vec![] } else { font.encode_utf16().chain([0]).collect() };
         if name == self.font.borrow().0 {
@@ -221,7 +219,6 @@ impl Gfx {
         p
     }
 
-    // how far the lines of an icon sit from the middle of its 24x24 box
     fn off(&self, d: &'static str) -> (f32, f32) {
         match unsafe { self.path(d, None).GetWidenedBounds(1.9, &self.round, None, 0.1) } {
             Ok(b) if b.left < b.right && b.right.is_finite() => ((b.left + b.right) / 2.0 - 12.0, (b.top + b.bottom) / 2.0 - 12.0),
@@ -229,7 +226,8 @@ impl Gfx {
         }
     }
 
-    // height of the capitals, as a part of the font size
+    // cap height
+    // font size
     fn cap(&self) -> f32 {
         let own = self.font.borrow().1;
         if own > 0.0 {
@@ -238,7 +236,7 @@ impl Gfx {
         self.type_.as_ref().map(|t| t.cap).unwrap_or(0.7)
     }
 
-    // another font, size or weight for all text
+    // font, size or weight for all text
     pub fn set_text(&self, font: &str, size: f32, bold: i32) {
         let name: Vec<u16> = if font.is_empty() { vec![] } else { font.encode_utf16().chain([0]).collect() };
         let new = name != self.font.borrow().0;
@@ -266,7 +264,7 @@ impl Gfx {
             Some((m.capHeight as f32 / m.designUnitsPerEm.max(1) as f32).clamp(0.4, 1.0))
         }
     }
-    // all fonts on this PC that have letters
+    // fonts with letters
     pub fn fonts(&self) -> Vec<String> {
         let mut v = vec![];
         unsafe {
@@ -297,7 +295,7 @@ impl Gfx {
         v
     }
 
-    // a box whose corners are not all the same or not round, with its left upper corner at 0, 0
+    // box with different corners
     pub fn odd_box(&self, w: f32, h: f32, rad: Rad, style: u8) -> Option<ID2D1PathGeometry1> {
         let q = rad.fit(w, h).0;
         let k = |v: f32| (v * 32.0).round() as i32;
@@ -309,16 +307,14 @@ impl Gfx {
             (|| -> Result<ID2D1PathGeometry1> {
                 let p = self.d2d.CreatePathGeometry()?;
                 let s = p.Open()?;
-                // smooth corners begin earlier, as far as there is room
+                // smooth corners start earlier
                 let room = (w / 2.0).min(h / 2.0);
                 let c = q.map(|r| match style {
                     1 if r > 0.1 => (r * 1.5).min(room.max(r)),
-                    // a circle becomes an octagon and not a diamond
                     2 => r.min(room * 0.6),
                     _ => r,
                 });
                 s.BeginFigure(v2(c[0], 0.0), D2D1_FIGURE_BEGIN_FILLED);
-                // the corner itself, the way into it and the way out
                 for (i, (cx, cy, inx, iny, ox, oy)) in [(w, 0.0, -1.0, 0.0, 0.0, 1.0), (w, h, 0.0, -1.0, -1.0, 0.0), (0.0, h, 1.0, 0.0, 0.0, -1.0), (0.0, 0.0, 0.0, 1.0, 1.0, 0.0)].into_iter().enumerate() {
                     let r = c[(i + 1) % 4];
                     s.AddLine(v2(cx + inx * r, cy + iny * r));
@@ -368,7 +364,7 @@ impl Gfx {
         }
     }
 
-    // forgets everything that can be made again, here and on the graphics card
+    // free the caches
     pub fn trim(&self) {
         self.texts.take();
         self.paths.take();
@@ -418,7 +414,7 @@ impl Gfx {
     }
 }
 
-// Any thread may do this. A big picture takes many milliseconds to get to the graphics card
+// slow, any thread can do it
 pub fn texture(d: &ID3D11Device, data: &[u8], w: u32, h: u32) -> Option<ID3D11Texture2D> {
     if w == 0 || h == 0 || data.len() < (w * h * 4) as usize {
         return None;
@@ -440,7 +436,7 @@ pub fn texture(d: &ID3D11Device, data: &[u8], w: u32, h: u32) -> Option<ID3D11Te
     t
 }
 
-// a little more contrast than Windows uses, light letters on dark look sharper with it
+// a bit more contrast
 fn crisp(dw: &IDWriteFactory6) -> Result<IDWriteRenderingParams> {
     unsafe {
         let f: IDWriteFactory3 = dw.cast()?;
@@ -448,7 +444,7 @@ fn crisp(dw: &IDWriteFactory6) -> Result<IDWriteRenderingParams> {
     }
 }
 
-// Google Sans Flex, with Google Sans for the letters it does not have
+// Google Sans Flex, Google Sans for the rest
 const FLEX: &[u8] = include_bytes!("../assets/flex-latin.woff2");
 const MORE: &[(&[u8], &[(u32, u32)])] = &[
     (include_bytes!("../assets/flex-latin-ext.woff2"), &[(0x0100, 0x02BA), (0x20A0, 0x20AB), (0x20AD, 0x20C0)]),
@@ -482,7 +478,6 @@ fn load_type(dw: &IDWriteFactory6) -> Result<Type> {
             let set = sb.CreateFontSet()?;
             dw.CreateFontCollectionFromFontSet(&set, DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC)?.cast()
         };
-        // family name and height of the capitals, straight from the file
         let about = |c: &IDWriteFontCollection| -> Result<(Vec<u16>, f32)> {
             let f = c.GetFontFamily(0)?;
             let mut n = [0u16; 100];
@@ -526,18 +521,15 @@ pub fn accent(hwnd: HWND, state: u32) {
     }
 }
 
-// A picture strip seen through curved glass. Coordinates are real pixels.
+// Curved glass, in real pixels
 pub struct Lens {
-    // the picture, its last rows go on outside of it: a bent rim at the edge of the screen looks past the end
     strip: ID2D1Effect,
     origin: (f32, f32),
-    // left and right half: how it bends, what is known about that, and where the right one goes
     warp: [(ID2D1Effect, ID2D1Effect, ID2D1Effect); 2],
     key: Cell<[i32; 7]>,
 }
 
 impl Lens {
-    // strip = blurred picture, origin = where its top left corner sits on the surface
     pub fn new(g: &Gfx, strip: ID2D1Bitmap1, origin: (f32, f32)) -> Option<Lens> {
         unsafe {
             let half = || -> Result<_> {
@@ -559,9 +551,8 @@ impl Lens {
         }
     }
 
-    // Height field of a rounded slab: flat in the middle, steep at the rim.
-    // All columns between the two ends are the same, so only the ends are made and their last column goes on.
-    // Gives the left end, the right one, and how wide they are
+    // Height map of the slab.
+    // Only the ends are made, the middle repeats
     fn map(&self, g: &Gfx, w: usize, h: usize, rad: Rad, bend: f32) -> Option<(ID2D1Bitmap1, ID2D1Bitmap1, usize)> {
         let rim = (h as f32 * 0.42).min(26.0);
         let (hw, hh) = (w as f32 / 2.0, h as f32 / 2.0);
@@ -633,7 +624,6 @@ impl Lens {
                     self.key.set(key);
                 }
             }
-            // move the strip under the map, warp, then put it back in place
             let Ok(shift) = pen.dc.CreateEffect(&CLSID_D2D12DAffineTransform) else { return };
             let Ok(strip) = self.strip.GetOutput() else { return };
             shift.SetInput(0, &strip, true);
@@ -682,12 +672,11 @@ impl Lens {
 pub struct Surface {
     pub g: Rc<Gfx>,
     pub dc: ID2D1DeviceContext,
-    // none = drawn in memory only, for tests
+    // none = memory only, for tests
     swap: Option<IDXGISwapChain2>,
     pub wait: HANDLE,
     pub w: u32,
     pub h: u32,
-    // the layers of the window: what we draw is the lowest one
     tree: Option<(IDCompositionTarget, IDCompositionVisual2)>,
 }
 
@@ -774,11 +763,10 @@ impl Surface {
         self.bind()
     }
 
-    // the pen has set its scale already, so it stays as it is
     pub fn begin(&self) {
         self.begin_in(None);
     }
-    // only = the part that gets painted anew (real pixels), the rest stays from before
+    // only = part to repaint
     pub fn begin_in(&self, only: Option<RECT>) {
         unsafe {
             self.dc.BeginDraw();
@@ -794,7 +782,7 @@ impl Surface {
             self.dc.Clear(Some(&D2D1_COLOR_F::default()));
         }
     }
-    // after begin_in with a part. new = what looks different now
+    // new = what changed
     pub fn end_in(&self, every: u32, mut new: RECT) {
         unsafe {
             self.dc.PopAxisAlignedClip();
@@ -810,7 +798,7 @@ impl Surface {
         }
     }
 
-    // every = 1 for full speed, 2-4 shows only each second to fourth screen refresh
+    // 1 = full speed, 2-4 = slower
     pub fn end(&self, every: u32) {
         unsafe {
             let a = self.dc.EndDraw(None, None);
@@ -821,7 +809,6 @@ impl Surface {
         }
     }
 
-    // waits until the graphics card is done, to time it
     #[cfg(debug_assertions)]
     pub fn finish(&self) {
         unsafe {
@@ -841,7 +828,6 @@ impl Surface {
         }
     }
 
-    // width, height and raw pixels of what was drawn last
     #[cfg(debug_assertions)]
     pub fn save(&self, file: &std::path::Path) -> Result<()> {
         let l = |v: &[f32]| v.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" ");
@@ -885,9 +871,8 @@ pub struct Pen {
     stack: Vec<Matrix3x2>,
     now: Matrix3x2,
     base: f32,
-    // which of the open round clips are only plain ones
     plain: RefCell<Vec<bool>>,
-    // the box everything sits in right now, see nest
+    // current outer box, see nest
     frame: Vec<(R, Rad)>,
 }
 
@@ -897,7 +882,6 @@ impl Pen {
         Pen { g: g.clone(), dc: dc.clone(), brush, alpha: 1.0, stack: vec![], now: Matrix3x2::identity(), base: 1.0, frame: vec![], plain: RefCell::new(vec![]) }
     }
 
-    // a picture of what is painted there right now, in real pixels
     pub fn copy(&self, r: RECT) -> Option<ID2D1Bitmap1> {
         let p = D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
@@ -963,12 +947,11 @@ impl Pen {
         self.now = m * self.now;
         unsafe { self.dc.SetTransform(&self.now) };
     }
-    // turned around a point, a = 1 is once around
+    // 1 = full turn
     pub fn turn(&mut self, a: f32, x: f32, y: f32) {
         let (s, c) = (a * std::f32::consts::TAU).sin_cos();
         self.push_m(Matrix3x2 { M11: c, M12: s, M21: -s, M22: c, M31: x - x * c + y * s, M32: y - x * s - y * c });
     }
-    // flatter or taller, the line at y stays where it is
     pub fn squash(&mut self, k: f32, y: f32) {
         self.push_m(Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: k, M31: 0.0, M32: y - y * k });
     }
@@ -976,7 +959,6 @@ impl Pen {
     pub fn at(&self) -> Matrix3x2 {
         self.now
     }
-    // the same box with its left upper corner on a whole pixel
     pub fn snap(&self, r: R) -> R {
         let m = self.now;
         R { x: ((r.x * m.M11 + m.M31).round() - m.M31) / m.M11, y: ((r.y * m.M22 + m.M32).round() - m.M32) / m.M22, ..r }
@@ -990,7 +972,7 @@ impl Pen {
     }
     pub fn clip_round(&self, r: R, rad: impl Into<Rad>) {
         let rad = rad.into();
-        // straight corners need no layer, which is slow on small graphics cards
+        // square corners need no layer
         let plain = rad.most() < 0.01 && self.now.M12 == 0.0;
         self.plain.borrow_mut().push(plain);
         if plain {
@@ -1016,7 +998,6 @@ impl Pen {
             ManuallyDrop::drop(&mut p.geometricMask);
         }
     }
-    // up and low = how much the two ends fade away, over len pixels
     pub fn clip_soft(&self, r: R, up: f32, low: f32, len: f32) {
         if up + low < 0.01 {
             return self.clip_round(r, 0.0);
@@ -1054,7 +1035,7 @@ impl Pen {
     pub fn odd(rad: Rad) -> bool {
         !rad.even() || CORNER.get() != 0 && rad.0[0] > 0.3
     }
-    // w = width of the line, 0 = filled
+    // w = line width, 0 = filled
     fn paint(&self, r: R, rad: Rad, w: f32, ink: Ink) {
         let geo = if Pen::odd(rad) { self.g.odd_box(r.w, r.h, rad, CORNER.get()) } else { None };
         let at = if geo.is_some() { r.shift(-r.x, -r.y) } else { r };
@@ -1080,19 +1061,18 @@ impl Pen {
         }
     }
 
-    // where a box really is, without the scale and the move of right now
     fn real(&self, r: R) -> R {
         let m = &self.now;
         R::new(r.x * m.M11 + m.M31, r.y * m.M22 + m.M32, r.w * m.M11, r.h * m.M22)
     }
-    // everything painted until unframe sits in this box
+    // all until unframe sits in here
     pub fn frame(&mut self, r: R, rad: impl Into<Rad>) {
         self.frame.push((self.real(r), rad.into().times(self.now.M11)));
     }
     pub fn unframe(&mut self) {
         self.frame.pop();
     }
-    // a button close to a round corner gets the same curve, so the gap around it stays even
+    // same gap around the corner
     fn nest(&self, r: R, rad: Rad) -> Rad {
         let Some((f, out)) = self.frame.last().filter(|_| r.w >= 40.0 && r.h >= 20.0) else { return rad };
         let (k, q) = (self.now.M11.max(0.01), self.real(r));
@@ -1102,12 +1082,10 @@ impl Pen {
             return rad;
         }
         let mut v = rad.0;
-        // cut corners stay parallel with a little more
         let part = if CORNER.get() == 2 { 0.586 } else { 1.0 };
         for i in 0..4 {
             v[i] = v[i].max((out.0[i] - gap[i] * part) / k);
         }
-        // a whole button looks calmer with four equal corners. Strips along the edge only follow it there
         if out.even() && rad.even() && gap.iter().all(|g| *g > 2.0) && r.h < 90.0 {
             v = [v.iter().copied().fold(0.0, f32::max); 4];
         }
@@ -1171,7 +1149,7 @@ impl Pen {
         unsafe { self.dc.DrawLine(v2(x0, y0), v2(x1, y1), self.b(c), w, &self.g.sharp) };
     }
 
-    // part of a ring, from a to b. 0 is the top, 0.25 the right side
+    // 0 = top, 0.25 = right
     #[allow(clippy::too_many_arguments)]
     pub fn arc_part(&self, x: f32, y: f32, r: f32, w: f32, a: f32, b: f32, flat: bool, c: C) {
         let f = b - a;
@@ -1222,7 +1200,6 @@ impl Pen {
         }
     }
 
-    // smooth line through values 0..1 with a soft fill under it
     pub fn spark(&self, r: R, v: &[f32], w: f32, c: C, fill: C) {
         if v.len() < 2 {
             return;
@@ -1270,13 +1247,12 @@ impl Pen {
         self.shape(d, cx, cy, size, 0.0, |p, r| p.gb(r, top, bot).cast().unwrap());
     }
 
-    // for an icon alone on a tile: what you see is in the middle, not its box
     pub fn icon_mid(&mut self, d: &'static str, cx: f32, cy: f32, size: f32, c: C) {
         let (x, y) = self.g.off(d);
         self.icon(d, cx - x * size / 24.0, cy - y * size / 24.0, size, c)
     }
 
-    // grows around the spot where the icon rests, so it never jumps sideways
+    // grow from where it rests
     #[allow(clippy::too_many_arguments)]
     pub fn icon_grow(&mut self, d: &'static str, cx: f32, cy: f32, size: f32, w: f32, grow: f32, top: C, bot: C) {
         let rest = |c: f32, m: f32| (((c - size / 2.0) * self.base + m).round() - m) / self.base + size / 2.0;
@@ -1290,7 +1266,7 @@ impl Pen {
         self.pop();
     }
 
-    // icons that stand still get a copy whose lines sit on whole pixels
+    // still icons sit on whole pixels
     fn shape(&mut self, d: &'static str, cx: f32, cy: f32, size: f32, w: f32, ink: impl Fn(&Pen, R) -> ID2D1Brush) {
         let fill = d.starts_with(['#', '%']);
         let still = (self.now.M11 / self.base - 1.0).abs() < 1.0e-4 && (size * 2.0).fract() == 0.0;
@@ -1321,7 +1297,6 @@ impl Pen {
         }
     }
 
-    // text is sharp when its capitals are a whole number of pixels tall
     pub fn fit(&self, size: f32) -> f32 {
         let k = self.base * self.g.cap();
         (size * self.g.text.get().0 * k).round().max(5.0) / k
@@ -1330,7 +1305,6 @@ impl Pen {
     pub fn image(&self, b: &ID2D1Bitmap1, r: R, a: f32) {
         unsafe { self.dc.DrawBitmap(b, Some(&px(r)), a * self.alpha, D2D1_INTERPOLATION_MODE_LINEAR, None, None) };
     }
-    // the picture of a song, made much smaller without getting rough. It fills r
     pub fn cover(&self, a: &std::sync::Arc<crate::wallpaper::Rgba>, r: R) {
         let mut v = self.g.covers.borrow_mut();
         let i = match v.iter().position(|c| std::sync::Arc::ptr_eq(&c.0, a)) {
@@ -1361,7 +1335,6 @@ impl Pen {
         self.g.lay(s, self.fit(size), weight, 1.0e5, false).w
     }
 
-    // the empty bit in front of the first letter and behind the last one
     pub fn blank(&self, s: &str, size: f32, weight: u16) -> (f32, f32) {
         let l = self.g.lay(s, self.fit(size), weight, 1.0e5, false);
         match unsafe { l.layout.GetOverhangMetrics() } {
@@ -1370,7 +1343,7 @@ impl Pen {
         }
     }
 
-    // cy is the middle of the capital letters, so text lines up with icons
+    // cy = middle of the capitals
     pub fn text(&self, s: &str, x: f32, cy: f32, size: f32, weight: u16, c: C, al: Al) -> f32 {
         self.text_max(s, x, cy, size, weight, c, al, 1.0e5)
     }
@@ -1392,7 +1365,7 @@ impl Pen {
         }
         l.w
     }
-    // in a font of its own, to show what it looks like. Empty = ours
+    // preview of a font, empty = ours
     pub fn text_in(&self, font: &str, s: &str, x: f32, cy: f32, size: f32, c: C, maxw: f32) {
         let size = self.fit(size);
         let (l, cap) = self.g.lay_in(font, s, size, maxw);
@@ -1408,7 +1381,7 @@ impl Pen {
         l.h
     }
 
-    // cheap soft shadow: a stack of faint outlines
+    // cheap shadow
     pub fn shadow(&self, r: R, rad: impl Into<Rad>, size: f32, dy: f32, a: f32) {
         if a <= 0.0 {
             return;

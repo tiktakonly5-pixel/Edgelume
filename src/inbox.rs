@@ -1,4 +1,4 @@
-// The list of notifications that came while nobody looked
+// Missed notifications
 use crate::{banner::inner, bar::*, float::*, geom::*, gfx::*, icons::*, panel::*, pics::Wholes, theme::*, toast, toast::*, ui::*, widgets::*};
 use std::collections::HashMap;
 
@@ -8,7 +8,6 @@ const WIDE: f32 = 380.0;
 pub struct Inbox {
     list: Scroll,
     pics: Wholes,
-    // how tall each one is, by its number
     tall: HashMap<u32, f32>,
     tips: Tips,
 }
@@ -18,7 +17,7 @@ fn look(size: f32, weight: u16, dim: bool, most: usize) -> Look {
 }
 
 impl Inbox {
-    // Without draw it only says how tall it is
+    // no draw = only measure
     fn item(&mut self, ui: &mut Ui, sh: &mut Shared, th: &Theme, t: &Toast, r: R, k: u64, draw: bool) -> f32 {
         let pic = 36.0;
         let (x, w) = (r.x + 12.0 + pic + 12.0, r.w - 12.0 * 2.0 - pic - 12.0);
@@ -28,7 +27,6 @@ impl Inbox {
             let path = format!("shell:AppsFolder\\{}", t.aumid);
             let key = format!("note:{}", t.aumid);
             let own = crate::toast::picture(&t.logo);
-            // the picture of the person with the app in its corner
             match &own {
                 Some(p) => self.pics.draw(&ui.pen, p, q, if t.round { pic / 2.0 } else { inner(th) }),
                 None => match crate::toast::picture(&t.icon) {
@@ -108,7 +106,6 @@ impl Panel for Inbox {
         for t in v.iter() {
             let h = self.tall[&t.id];
             let k = sub(id("inbox"), t.id as u64);
-            // the ones below move up when one goes
             let at = ui.go_from(sub(k, 9), y + from, y + from, SLIDE) - from;
             let q = R::new(area.x, at, area.w, h);
             y += h + 6.0;

@@ -1,4 +1,4 @@
-// The list of things to do. "call Sam at 6pm" reminds at six
+// To-do list with reminders
 use crate::{bar::*, config, geom::*, gfx::*, icons::*, live, panel::*, theme::*, ui::*, widgets::*};
 use serde::{Deserialize, Serialize};
 use std::{sync::Mutex, time::SystemTime};
@@ -10,7 +10,7 @@ pub struct Note {
     pub id: u64,
     pub text: String,
     pub done: bool,
-    // when to remind, in seconds since 1970. 0 = never
+    // unix time, 0 = never
     pub at: u64,
     // important ones stay on top
     pub star: bool,
@@ -25,7 +25,6 @@ fn secs() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-// tells the tile what is left to do
 pub fn load() {
     let (open, all) = with(|v| {
         v.sort_by_key(|n| (n.done, !n.star));
@@ -43,13 +42,12 @@ fn changed() {
     }
 }
 
-// what would be written down for this, and when it would remind
 pub fn plan(s: &str) -> (String, String) {
     let t = clock();
     when(s, t).map(|(s, w)| (s, say(w, t, live::cfg().h24))).unwrap_or((s.into(), String::new()))
 }
 
-// returns what to tell the user. "!" at the end makes it important
+// "!" at the end = important
 pub fn add(s: &str) -> String {
     put(s, s.trim().ends_with('!'))
 }
@@ -77,7 +75,7 @@ pub fn due() -> Option<(u64, String)> {
     t
 }
 
-// the answer to a reminder: done, or in ten minutes again
+// done, or in ten minutes
 pub fn answered(id: u64, d: &crate::toast::Do) {
     let crate::toast::Do::Press(i, _) = d else { return };
     with(|v| v.iter_mut().filter(|n| n.id == id).for_each(|n| if *i == 0 { n.done = true } else { n.at = secs() + 600 }));
@@ -88,7 +86,6 @@ fn flip(id: u64) {
     changed();
 }
 
-// the box in front of the first one finishes it right on the bar
 pub fn tile(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
     let (th, l) = (cx.th, cx.l);
     let (first, done, all) = l.todo;
@@ -138,7 +135,7 @@ fn clock() -> u32 {
     t.wHour as u32 * 3600 + t.wMinute as u32 * 60 + t.wSecond as u32
 }
 
-// "tea in 5 min", "gym tomorrow at 7:30", "call Sam at 6pm" -> what, and how many seconds from now
+// "tea in 5 min", "gym tomorrow at 7:30" -> text, seconds
 pub fn when(s: &str, now: u32) -> Option<(String, u64)> {
     let mut w: Vec<&str> = s.split_whitespace().collect();
     if w.len() > 3 && w[0].eq_ignore_ascii_case("remind") && w[1].eq_ignore_ascii_case("me") {
@@ -179,7 +176,7 @@ pub fn when(s: &str, now: u32) -> Option<(String, u64)> {
         if next {
             keep = i - 1;
         } else if t <= now && unit.is_empty() && h < 12 && t + 43200 > now {
-            // "at 6" in the afternoon means six in the evening
+            // "at 6" = six in the evening
             t += 43200;
         }
         (t as u64 + if next || t <= now { 86400 } else { 0 }) - now as u64
@@ -204,7 +201,6 @@ pub struct Notes {
     q: Field,
     list: Scroll,
     edit: u64,
-    // the one in the text field is important
     star: bool,
 }
 
@@ -335,7 +331,6 @@ impl Panel for Notes {
             let ks = sub(k, 5);
             let (hx, hs) = (ui.hover(kx), ui.hover(ks));
             let near = hv.max(hx).max(hc).max(hs);
-            // the star stays there when it is on
             let lit = ui.go(sub(k, 6), (n.star && !n.done) as u32 as f32, SNAP);
             if near.max(lit) > 0.01 && !n.done {
                 let s = d.shift(-29.0, 0.0);
@@ -407,7 +402,6 @@ mod tests {
         assert_eq!(w("tea in 1.5 hours", 0), Some(("tea".into(), 5400)));
         assert_eq!(w("call Sam at 6pm", h(12, 0)), Some(("call Sam".into(), h(6, 0))));
         assert_eq!(w("remind me to call Sam at 18:30", h(18, 0)), Some(("call Sam".into(), h(0, 30))));
-        // six in the evening is meant, and past times mean tomorrow
         assert_eq!(w("gym at 6", h(14, 0)), Some(("gym".into(), h(4, 0))));
         assert_eq!(w("gym at 6", h(19, 0)), Some(("gym".into(), h(11, 0))));
         assert_eq!(w("gym at 6 am", h(14, 0)), Some(("gym".into(), h(16, 0))));

@@ -14,9 +14,9 @@ use windows::{
 };
 
 const ROOM: f32 = 780.0;
-// a bar from side to side ends this far outside, there nobody sees its bent rim
+// hides the bent rim
 const OUT: f32 = 32.0;
-// the window is always tall enough for the biggest bar, so changing the size never moves it
+// big enough for every size
 const BIGGEST: f32 = 1.5;
 
 pub fn build_tag() -> HSTRING {
@@ -30,36 +30,37 @@ pub struct Shared {
     pub to: Theme,
     pub mix: Spring,
     pub th: Theme,
-    // small changes glide for a moment, so a slider never makes the bar jump
+    // small changes glide
     glide: f32,
+    // the font all text has now
+    font: String,
     pub look: (Icons, Icons),
     pub skin: Skin,
     pub live: Live,
     pub wins: Vec<Win>,
     pub names: HashMap<String, (String, String)>,
-    // text and quiet grey of the part that is being drawn, for apps without a picture
     pub ink: (C, C),
     pub active: isize,
     pub lang: String,
     pub cw: Clockwork,
     pub order: Vec<String>,
     pub flash: HashSet<String>,
-    // the last click on every app icon that counted
+    // last click per icon
     pub taps: HashMap<String, Instant>,
     pub badges: crate::badges::Badges,
     pub quiet: bool,
-    // files that shall be dragged out of the shelf now
+    // files being dragged out
     pub out: Vec<String>,
     // waits until the panels are gone
     pub tool: Option<(crate::grab::Tool, Instant)>,
-    // the answer page a panel wants to show in this frame
+    // web page to show
     pub page: Option<crate::web::Want>,
-    // Ctrl + V as soon as the other window is back in front
+    // paste when the other window is back
     pub paste: Option<Instant>,
-    // windows in the order they were used, the newest first
+    // last used first
     pub mru: Vec<isize>,
     bmps: HashMap<(String, u64), Rc<Art>>,
-    // icons in a shape as they were last, the ones that are out of date, and the time spent on new ones in this frame
+    // old icons, stale ones, time spent
     olds: HashMap<(String, u64, usize), Rc<Art>>,
     late: HashSet<(String, u64, usize)>,
     spent: f32,
@@ -83,6 +84,7 @@ impl Shared {
             mix: Spring::at(1.0),
             th,
             glide: 0.0,
+            font: String::new(),
             look: (look, look),
             skin: Skin::of(&th),
             live: Live::default(),
@@ -155,7 +157,8 @@ impl Shared {
             self.skin = skin;
             self.bmps.clear();
         }
-        if to.id == self.to.id && to != self.to {
+        let font = self.font != self.cfg.custom.font;
+        if to.id == self.to.id && (to != self.to || font) {
             (self.from, self.to) = (to, to);
             self.glide = 0.35;
             if look != self.look.1 {
@@ -173,8 +176,8 @@ impl Shared {
         }
     }
 
-    // what is the same for everything on the screen
-    fn feel(&self) {
+    fn feel(&mut self) {
+        self.font.clone_from(&self.cfg.custom.font);
         let t = &self.to;
         CORNER.set(t.pick(K::Style) as u8);
         let v = t.v(K::MoveSpeed);
@@ -183,7 +186,6 @@ impl Shared {
     }
 
     pub fn tick_theme(&mut self, dt: f32) -> bool {
-        // nobody asked for the ones that are left
         if self.more && self.spent == 0.0 {
             self.late.clear();
         }
@@ -247,7 +249,7 @@ impl Shared {
     pub fn name_of(&self, key: &str) -> String {
         self.names.get(key).map(|n| n.0.clone()).or(self.cfg.pins.iter().find(|p| p.key == key).map(|p| p.name.clone())).unwrap_or(key.to_string())
     }
-    // false = the same icon was clicked a moment ago
+    // false = clicked too fast
     pub fn tap(&mut self, key: &str) -> bool {
         let wait = self.cfg.pause.max(0.0) as u128;
         if self.taps.get(key).is_some_and(|t| t.elapsed().as_millis() < wait) {
@@ -270,7 +272,7 @@ impl Shared {
         if let Some(b) = self.bmps.get(&k) {
             return Some(b.clone());
         }
-        // while a slider is pulled only some of them are made anew in each frame, the others wait their turn
+        // only a few per frame
         let slot = (key.to_string(), look_id(look), skin.shape);
         let old = self.olds.get(&slot).cloned();
         if old.is_some() {
@@ -283,7 +285,7 @@ impl Shared {
                 return old;
             }
         }
-        // many new ones at once, like the list of all apps: a few in each picture
+        // a few per frame
         if self.spent > 0.004 {
             self.more = true;
             return None;
@@ -324,7 +326,7 @@ impl Shared {
         self.app_icon(pen, key, r, alpha, still);
     }
 
-    // draws an app icon, fading between looks while the theme changes
+    // fades between looks
     pub fn app_icon(&mut self, pen: &Pen, key: &str, r: R, alpha: f32, still: f32) {
         let path = self.path_of(key);
         let t = if self.look.0 == self.look.1 { 1.0 } else { self.mix.x };
@@ -351,7 +353,7 @@ pub fn bevel(p: &Pen, r: R, down: bool) {
     p.fill(R::new(r.r() - 1.0, r.y, 1.0, r.h), 0.0, b);
 }
 
-// the body of the bar and of every panel, without what shines through
+// body of the bar and panels
 pub fn plate(p: &Pen, th: &Theme, r: R, rad: impl Into<Rad>, panel: bool) {
     let rad = rad.into();
     if panel {
@@ -376,7 +378,7 @@ pub fn plate(p: &Pen, th: &Theme, r: R, rad: impl Into<Rad>, panel: bool) {
     }
 }
 
-// a whole panel with its shadow. a = how much of it is there, solid = nothing shines through
+// a = opacity, solid = no glass
 pub fn slab(p: &Pen, th: &Theme, r: R, rad: impl Into<Rad>, a: f32, solid: bool) {
     let rad = rad.into();
     let mut q = *th;
@@ -407,17 +409,15 @@ pub fn tile_box(p: &Pen, th: &Theme, r: R, rad: impl Into<Rad>, hover: f32) {
     p.stroke(r, rad, 1.0, th.tile_edge);
 }
 
-// how much of the strong blur of Windows it takes to look like this much of ours
 pub fn thick(blur: f32) -> f32 {
     ((blur - 2.5) / 3.5).clamp(0.0, 1.0)
 }
 
-// height of the bar without what is around it
 pub fn bar_h(th: &Theme) -> f32 {
     th.v(K::BarH) + th.v(K::BarPad) * 2.0
 }
 
-// the mark under an app that is open. n = its windows, act = 1 when it is in front
+// n = windows, act = in front
 #[allow(clippy::too_many_arguments)]
 pub fn mark(p: &Pen, th: &Theme, r: R, floor: f32, n: usize, run: f32, act: f32, c: Option<C>) {
     let c = c.or(th.dot).unwrap_or(th.text).a(if c.is_some() { 1.0 } else { 0.55 + 0.45 * act });
@@ -439,7 +439,7 @@ pub fn mark(p: &Pen, th: &Theme, r: R, floor: f32, n: usize, run: f32, act: f32,
     }
 }
 
-// a number in a red circle, or only a dot. at = the upper right corner of the icon
+// red badge or a dot
 fn badge(p: &Pen, at: (f32, f32), most: f32, n: u32, on: f32, k: f32, c: C) {
     let text = if n > 99 { "99+".into() } else { n.to_string() };
     let size = 10.0 * k;
@@ -464,7 +464,6 @@ pub struct Tile {
     pub hop: Spring,
     pub r: R,
     was: [f32; 3],
-    // the number on it, stays while it fades out
     news: u32,
     // what can be clicked in it
     hits: Vec<(R, u64)>,
@@ -502,7 +501,7 @@ pub struct Bar {
     pub dirty: bool,
     pub ready: bool,
     pub hover_from: Option<(String, Instant)>,
-    // this icon was pressed: no preview until the mouse went away from it
+    // no preview until the mouse leaves
     pub hushed: Option<String>,
     pub body: R,
     dpi: f32,
@@ -520,32 +519,27 @@ pub struct Bar {
     paper: Option<Paper>,
     lens: Option<Lens>,
     lens_key: String,
-    // the empty bar as a picture, once it looked the same twice
+    // cached picture of the empty bar
     bare: Option<(BackKey, Option<(windows::Win32::Graphics::Direct2D::ID2D1Bitmap1, RECT)>)>,
-    // only these pixels still change, all the rest is finished
+    // only this part changes
     zone: Option<RECT>,
     more: bool,
-    // what the last picture changed, none = everything
+    // none = everything
     drawn: Option<RECT>,
-    // nothing moved in the last picture except inside of tiles
     calm: bool,
-    // the open panel changes its size or place
     pub pop_moves: bool,
     cover: Spring,
     covered: bool,
-    // 0 = floats, 1 = fills the bottom edge of the screen
+    // 0 = floating, 1 = full width
     fill: Spring,
-    // where everything sits: -1 left, 0 middle, 1 right. push = room that growing icons need at the edge
+    // -1 left, 0 middle, 1 right
     side: Spring,
     push: f32,
-    // how far down it is while it hides
+    // how far it is hidden
     slide: f32,
-    // the bar while it floats, also when it fills the edge right now
     rest: R,
     pub snug: bool,
-    // it takes the whole width anyway, like on a laptop
     tight: bool,
-    // when a background app was asked for its menu
     pub menu: Option<Instant>,
     pub thumbs: crate::thumbs::Thumbs,
     hide: Spring,
@@ -553,10 +547,10 @@ pub struct Bar {
     full_from: Option<Instant>,
     // a video fills the screen, no game
     video: bool,
-    // the mouse can move freely over it, and since when that changed
+    // is the mouse free, and since when
     free: bool,
     free_from: Option<Instant>,
-    // the last two windows that were in front without filling the screen
+    // last two normal windows
     front: [isize; 2],
     shown: bool,
     docked: i32,
@@ -564,13 +558,12 @@ pub struct Bar {
     rgn: Vec<[i32; 4]>,
     first: bool,
     slow: u32,
-    // the last picture was a slow one, and: a movement began right after it
     lazy: bool,
     fresh: bool,
     hz: f32,
-    // when to hand the keyboard back to the window that had it
+    // when to give the keyboard back
     pub back: Option<Instant>,
-    // windows that keep pushing themselves in front: how often, since when
+    // windows that fight for the front
     rivals: HashMap<isize, (u32, Instant)>,
 }
 
@@ -683,7 +676,7 @@ impl Bar {
         sh.cfg.full_width || sh.cfg.fill && (self.tight || self.snug && !sh.cfg.autohide)
     }
 
-    // the size slider moves a lot, other windows only hear about the end of it
+    // only save when the slider stops
     pub fn dock_soon(&mut self) {
         self.redock = Some(Instant::now());
         self.dirty = true;
@@ -723,7 +716,6 @@ impl Bar {
         self.dirty = true;
     }
 
-    // from the top down, so the blur is never in front of the picture
     pub fn raise(&self) {
         if crate::unseen() {
             return;
@@ -737,14 +729,12 @@ impl Bar {
         }
     }
 
-    // other windows can end up in front of the bar, even normal ones
+    // stay on top
     pub fn stay_on_top(&mut self, front: HWND) {
-        // a menu of another program belongs in front of the panel
         if !self.shown || crate::unseen() || self.menu.is_some() {
             return;
         }
         let k = self.ui.scale;
-        // the bar with raised icons, the open panel, a tile on its way
         let mut a = R::new(self.body.x, self.body.y - 40.0, self.body.w, self.body.h + 40.0);
         if let Some(r) = self.pop.as_ref().map(|p| p.rect()) {
             let (x, y) = (a.x.min(r.x), a.y.min(r.y));
@@ -766,7 +756,7 @@ impl Bar {
                 *r = (0, Instant::now());
             }
             r.0 += 1;
-            // some windows can't be passed, don't fight them forever
+            // don't fight forever
             push |= r.0 <= 12;
         }
         if push {
@@ -812,7 +802,7 @@ impl Bar {
         vec![]
     }
 
-    // menus, tips, things being dragged and full screen tools belong in front
+    // these belong in front
     fn may_cover(&self, h: HWND, r: RECT, busy: bool) -> bool {
         let (ex, st) = unsafe { (WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32), WINDOW_STYLE(GetWindowLongW(h, GWL_STYLE) as u32)) };
         if ex.contains(WS_EX_TRANSPARENT) || matches!(apps::class(h).as_str(), "#32768" | "SysShadow" | "SysDragImage" | "tooltips_class32") {
@@ -827,7 +817,6 @@ impl Bar {
         self.tiles.iter().rev().find(|t| t.r.has(p))
     }
 
-    // the icon of an app on the desktop. A hidden bar means the edge of the screen
     pub fn icon_of(&self, key: &str, size: f32) -> R {
         let k = self.ui.scale;
         let key = format!("app:{key}");
@@ -847,15 +836,15 @@ impl Bar {
         self.pop.as_ref().is_some_and(|p| p.wants_mouse())
     }
 
-    // runs four times a second
-    // trip = a window on its way into its icon (true) or out of it, and where it stands when it is open
+    // 4 times a second
+    // trip = window going into its icon
     pub fn check(&mut self, sh: &Shared, front: HWND, trip: Option<(isize, bool, RECT)>) {
         if self.redock.is_some_and(|t| t.elapsed().as_millis() > 350) {
             self.redock = None;
             self.dock(sh, true);
         }
         let k = self.ui.scale;
-        // where it rests, not where it is now: a hidden bar isn't covered by anything and would come right back
+        // where it rests, not where it is
         let b = self.body.shift(0.0, -self.slide);
         let px = RECT {
             left: self.mon.left + (b.x * k) as i32,
@@ -869,7 +858,6 @@ impl Bar {
         for w in &sh.wins {
             let h = HWND(w.hwnd as _);
             unsafe {
-                // the bar goes along with it, not after it
                 let trip = trip.filter(|t| t.0 == w.hwnd);
                 if trip.map_or(IsIconic(h).as_bool(), |t| t.1) {
                     continue;
@@ -878,13 +866,12 @@ impl Bar {
                 if trip.is_none() && DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, 16).is_err() {
                     continue;
                 }
-                // maximized, or snapped so that it stands on the bar
+                // maximized or snapped to the bar
                 let here = r.left < self.mon.right - 8 && r.right > self.mon.left + 8 && r.top < shelf && r.bottom > self.mon.top;
                 if here && self.docked > 0 && (IsZoomed(h).as_bool() || (r.bottom - shelf).abs() < 2 && (r.bottom - r.top) * 3 > shelf - self.mon.top) {
                     snug = true;
                     continue;
                 }
-                // it goes on below the bar and would show in the gap there
                 snug |= (r.left as f32) < rest.r() && r.right as f32 > rest.x && (r.top as f32) < rest.b() && r.bottom as f32 > rest.b() + 1.0;
                 if r.left < px.right && r.right > px.left && r.top < px.bottom - 2 && r.bottom > px.top + 2 {
                     hit = true;
@@ -900,11 +887,11 @@ impl Bar {
             (self.covered, self.snug) = (hit, snug);
             self.dirty = true;
         }
-        // what fills this screen, no matter on which one somebody works
+        // what fills this screen
         let over = self.on_top(sh, front);
         let full = over.is_some();
         self.video = over.is_some_and(|h| video(sh, h));
-        // a new window has to stay for a moment, or a short flash of something would make the bar blink
+        // wait a bit, or the bar blinks
         let now = front.0 as isize;
         let known = over.is_some_and(|h| self.front.contains(&(h.0 as isize)));
         if self.front[0] != now && !full {
@@ -922,8 +909,7 @@ impl Bar {
         }
     }
 
-    // Games hold the mouse while somebody plays, and let it go in their menus.
-    // Then the bar comes up on the screen the mouse is on
+    // Games lock the mouse, menus free it
     pub fn mouse_free(&mut self, sh: &Shared, at: Option<POINT>) {
         let m = self.mon;
         let here = at.is_some_and(|p| p.x >= m.left && p.x < m.right && p.y >= m.top && p.y < m.bottom);
@@ -944,7 +930,6 @@ impl Bar {
         self.full
     }
 
-    // the window that fills this screen and is not behind another one
     fn on_top(&self, sh: &Shared, front: HWND) -> Option<HWND> {
         if self.fills(front) {
             return Some(front);
@@ -969,7 +954,7 @@ impl Bar {
                 if self.fills(h) {
                     return Some(h);
                 }
-                // a small video that always stays in front says nothing about the rest
+                // ignore small videos on top
                 if h == front || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
                     break;
                 }
@@ -983,11 +968,10 @@ impl Bar {
         unsafe {
             let _ = GetWindowRect(front, &mut r);
             let c = apps::class(front);
-            // overlays of games and screen tools cover the screen too, but nobody works in them
+            // overlays don't count
             let ex = WINDOW_EX_STYLE(GetWindowLongW(front, GWL_EXSTYLE) as u32);
             let real = IsWindowVisible(front).as_bool() && !apps::cloaked(front) && !ex.contains(WS_EX_TRANSPARENT) && !ex.contains(WS_EX_NOACTIVATE) && !ex.contains(WS_EX_TOOLWINDOW);
-            // A maximized window that fills the whole screen with F11 still counts as maximized.
-            // With our space kept free a normal one can't reach that far down, else its title bar tells
+            // F11 windows still count as maximized
             let max = IsZoomed(front).as_bool() && self.docked == 0 && GetWindowLongW(front, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
             real && r.left <= self.mon.left && r.top <= self.mon.top && r.right >= self.mon.right && r.bottom >= self.mon.bottom && !max && !matches!(c.as_str(), "WorkerW" | "Progman" | "EdgelumeBar" | "EdgelumePart" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "Windows.UI.Core.CoreWindow") && !(crate::testing() && c == "TkTopLevel")
         }
@@ -999,7 +983,7 @@ impl Bar {
             return;
         }
         let blur = to.blur * sh.cfg.blur * self.dpi;
-        // room for a larger bar comes in big steps, making the picture anew takes a while
+        // grow in big steps, it's slow
         let most = ((bar_h(to) + to.v(K::BarAway) - 66.0) / 28.0).ceil().max(0.0) * 28.0 + 66.0;
         let key = format!("{}|{blur}|{most}", to.id);
         if key == self.lens_key {
@@ -1007,7 +991,7 @@ impl Bar {
         }
         self.lens_key = key;
         let (mw, mh) = ((self.mon.right - self.mon.left) as f32, (self.mon.bottom - self.mon.top) as f32);
-        // whole pixels: the glass repeats the last row, half a row there becomes a line
+        // whole pixels, or a line shows
         let tall = (most * self.dpi * BIGGEST + 90.0).ceil().min(mh);
         let part = R::new(0.0, mh - tall, mw, tall);
         let m = self.mon;
@@ -1020,9 +1004,9 @@ impl Bar {
         self.dirty || self.more || self.first
     }
 
-    // the seconds went on. If the clock is all that changes, only its place gets painted
+    // only the clock changed
     pub fn second(&mut self) {
-        // nobody sees it, it gets painted when it comes back
+        // hidden, paint it later
         if self.hide.x > 0.995 && self.calm {
             return;
         }
@@ -1035,7 +1019,6 @@ impl Bar {
             _ => self.dirty = true,
         }
     }
-    // a tile that moves all the time wants its next picture
     pub fn again(&mut self) {
         if self.calm && self.zone.is_some() { self.more = true } else { self.dirty = true }
     }
@@ -1060,13 +1043,11 @@ impl Bar {
 
     fn paint(&mut self, sh: &mut Shared) -> Vec<Act> {
         let now = Instant::now();
-        // whole steps of the screen. After a rest the first one is small, or the start looks like a jump
+        // no jump at the start
         let gone = (now - self.last).as_secs_f32();
-        // The second one of a movement can come late, after a slow one. It must not jump either
         let dt = if gone > 0.05 || std::mem::take(&mut self.fresh) { 1.0 / self.hz } else { ((gone * self.hz).round().max(1.0) / self.hz).min(0.033) };
         self.last = now;
-        // The picture we paint on is the one before the last, so what changed in between is missing there too
-        // Windows takes no empty parts: that is a tile below the edge of the screen
+        // The buffer is two frames old
         let part = if self.more && !self.dirty && !self.first { self.zone.filter(|z| z.right > z.left && z.bottom > z.top) } else { None };
         let only = part.and_then(|p| self.drawn.map(|d| join(Some(d), p)));
         self.drawn = part;
@@ -1077,13 +1058,12 @@ impl Bar {
         let (high, pad, gap, float, wide_app) = (th.v(K::BarH), th.v(K::BarPad), th.v(K::BarGap), th.v(K::BarAway), th.v(K::IconWide));
         let bar_h = bar_h(&th);
 
-        // size: shrink a little when there is not enough room
+        // shrink if there is no room
         let widths: Vec<f32> = sh.order.iter().map(|i| if i.starts_with("app:") { wide_app } else { tile_w(&th, i, &sh.live, &sh.cfg) }).collect();
         let total: f32 = widths.iter().sum::<f32>() + gap * widths.len().saturating_sub(1) as f32 + pad * 2.0;
         let total = (total / 2.0).ceil() * 2.0;
         let mw = (self.mon.right - self.mon.left) as f32;
         let room = mw / ((total + 24.0) * self.dpi * sh.cfg.size);
-        // a widget that gets a bit smaller must not make it float again
         self.tight = room < if self.tight { 1.06 } else { 1.0 };
         let fit = room.clamp(0.55, 1.0) * 100.0;
         if self.first {
@@ -1098,7 +1078,7 @@ impl Bar {
         let (sw, sh_) = (self.surf.w as f32 / k, self.surf.h as f32 / k);
         let mouse = self.ui.mouse_at();
 
-        // hide for fullscreen apps, or slide away with auto-hide
+        // hide in full screen or auto-hide
         let near = self.ui.inside || self.busy_pop() || self.drag.is_some();
         let away = self.full && !self.free && !self.busy_pop() || (sh.cfg.autohide && self.covered && !near);
         busy |= self.hide.step(away as u32 as f32, if away { SNAP } else { SLIDE }, dt);
@@ -1189,10 +1169,9 @@ impl Bar {
         }
         busy |= self.l.step(lt, SLIDE, dt) | self.r.step(rt, SLIDE, dt);
 
-        // the bar itself changes its shape or place
         let moving = busy;
 
-        // magnify: the point under the cursor stays put, neighbours are pushed aside
+        // zoom around the mouse
         let zoom = sh.cfg.zoom.max(1.0);
         let in_bar = self.ui.inside && mouse.1 > by - high * (zoom - 1.0) - 6.0 && self.drag.is_none();
         let on = in_bar && !self.busy_pop() && self.hold.as_ref().is_none_or(|h| h.1.elapsed().as_secs_f32() < 0.4);
@@ -1236,7 +1215,6 @@ impl Bar {
             pos[j] = t.x.x - al;
         }
 
-        // at the edge of the screen there is only one way to grow
         self.push = (edge - (mid + self.l.x - al)).max(0.0) - (mid + self.r.x + ar - sw + edge).max(0.0);
         if self.side.x.abs() < 0.01 {
             self.push = 0.0;
@@ -1250,9 +1228,9 @@ impl Bar {
         if self.wave.x < 0.002 && self.l.v.abs() + self.fill.v.abs() + self.side.v.abs() < 4.0 {
             (x0, x1) = (snap(x0), snap(x1));
         }
-        // the lower edge leaves the screen when the bar fills it
+        // goes past the edge when full
         let body = R::new(x0, by, x1 - x0, bar_h + 3.0 * fill.clamp(0.0, 1.0));
-        // only what is on this screen counts, a game on the next one is not behind the bar
+        // only this screen counts
         let (on0, on1) = (x0.max(0.0), x1.min(sw));
         (self.body, self.slide) = (R::new(on0, by, on1 - on0, body.h), slide);
         let rad = th.rad(K::BarR).times((1.0 - fill).clamp(0.0, 1.0));
@@ -1268,7 +1246,7 @@ impl Bar {
         } else {
             self.ui.pen.shadow(body, rad, 24.0, 7.0, shade);
             if let Some(l) = self.lens.as_ref().filter(|_| th.glass) {
-                // Keep the curved rim below the screen in full width.
+                // Keep the curved rim off screen
                 let mut glass = px;
                 if th.bend > 0.0 && fill >= 0.999 && px.b() >= self.surf.h as f32 {
                     glass.h += OUT;
@@ -1277,13 +1255,12 @@ impl Bar {
             }
         }
         let live = th.glass && sh.to.glass && self.cover.x > 0.01 && self.hide.x < 0.9;
-        // clear glass shows the windows below as they are
+        // clear glass
         self.blur.0.thick = thick(sh.to.blur * sh.cfg.blur);
         self.blur.0.place(px.shift(self.mon.left as f32, self.top as f32), rad.times(k), live);
         if pic.is_none() {
             plate(&self.ui.pen, &th, body, rad, false);
             if only.is_none() {
-                // the shadow reaches 31 further, and its line is a bit thick
                 let r = px.grow(35.0 * k);
                 let (w, h) = (self.surf.w as i32, self.surf.h as i32);
                 let at = RECT { left: (r.x as i32).clamp(0, w), top: (r.y as i32).clamp(0, h), right: (r.r() as i32 + 1).clamp(0, w), bottom: (r.b() as i32 + 1).clamp(0, h) };
@@ -1295,7 +1272,6 @@ impl Bar {
 
         // tiles
         let mut acts = vec![];
-        // the line at the top takes some of the room, so the middle is a bit lower. A floating bar has it all around
         let line = if fill > 0.0 { ((th.edge_w * k).ceil() / 2.0).floor() / k * fill } else { 0.0 };
         let base_b = by + bar_h - pad + line;
         let fg = std::mem::take(&mut sh.lang);
@@ -1350,7 +1326,7 @@ impl Bar {
             }
             r.y += hop;
             self.tiles[i].r = r;
-            // only the clock moves: the others are still in the picture
+            // only the clock moves
             if only.is_some_and(|o| apart(o, self.around(r))) {
                 let hits = std::mem::take(&mut self.tiles[i].hits);
                 self.ui.again(&hits);
@@ -1374,7 +1350,6 @@ impl Bar {
                 self.ui.pen.shadow(r, tr, 18.0, 8.0, 0.8 * up.min(1.0));
                 self.ui.pen.fill(r, tr, C(th.pop.0, th.pop.1, th.pop.2, 0.85 * up.min(1.0)));
             }
-            // a grown tile stands in front of the frame, which must not show through
             let high = ((s - 1.0) * 8.0).clamp(0.0, 1.0) * (1.0 - up.clamp(0.0, 1.0));
             if high > 0.01 && !th.bevel {
                 self.ui.pen.shadow(r, tr, 12.0, 4.0, 0.5 * high);
@@ -1408,7 +1383,6 @@ impl Bar {
                 tile_busy |= self.ui.busy;
             }
         }
-        // from here on only what moves outside of the tiles counts
         (self.ui.busy, self.ui.later) = (stir, false);
         sh.lang = fg;
         sh.cw = cw;
@@ -1439,7 +1413,7 @@ impl Bar {
             None => crate::web::hide(&self.surf, self.input),
         }
         out.extend(acts);
-        // nobody is touching the bar: 45-60 frames a second are enough for the clock and rings
+        // 45-60 fps is enough here
         let calm = !self.ui.inside && self.pop.is_none() && self.old.is_none() && self.drag.is_none() && self.hide.v.abs() < 0.01 && sh.mix.x >= 1.0;
         let every = if calm && !moving { self.slow } else { 1 };
         self.fresh = moving && self.lazy;
@@ -1452,7 +1426,7 @@ impl Bar {
         self.ui.end(only.is_none());
         #[cfg(debug_assertions)]
         crate::hits(self.tiles.iter().map(|t| (t.key.as_str(), t.r)), self.ui.all());
-        // only something inside the open panel moves: the bar and its shadow stay as they are
+        // only the panel moves
         let rest = !busy && !stir && !self.pop_moves && self.old.is_none() && self.drag.is_none() && self.hide.v.abs() < 0.01 && sh.mix.x >= 1.0 && self.wave.x < 0.002;
         let panel = self.pop.as_ref().filter(|p| rest && p.wants_mouse()).map(|p| p.rect().scale_at(self.ui.scale, 0.0, 0.0).grow(2.0));
         #[cfg(debug_assertions)]
@@ -1464,7 +1438,6 @@ impl Bar {
         self.calm = calm && !busy && !self.ui.later && self.wave.x < 0.002;
         self.ui.later |= tile_later;
         self.zone = zone;
-        // something new began to move somewhere else: paint all of it
         let past = |z: RECT| part.is_some_and(|p| z.left < p.left || z.right > p.right || z.top < p.top || z.bottom > p.bottom);
         if self.calm && !zone.is_some_and(past) {
             self.more = tile_busy;
@@ -1542,7 +1515,7 @@ impl Bar {
             add(R::new(0.0, 0.0, self.surf.w as f32 / k, self.surf.h as f32 / k));
         } else {
             let b = self.body;
-            // on its way up it is still below the screen, so the edge has to keep the mouse
+            // keep the mouse at the edge
             let low = self.surf.h as f32 / k;
             let top = b.y.min(low - 2.0);
             add(R::new(b.x, top, b.w, low - top));
@@ -1633,7 +1606,7 @@ impl Bar {
     }
 }
 
-// browsers and players: there the mouse shows up with every little move
+// browsers report every little move
 fn video(sh: &Shared, h: HWND) -> bool {
     let c = apps::class(h);
     let key = sh.wins.iter().find(|w| w.hwnd == h.0 as isize).map(|w| w.key.to_lowercase()).unwrap_or_default();
@@ -1651,7 +1624,7 @@ fn refresh_rate(m: RECT) -> u32 {
     }
 }
 
-// light running around the edge of a tile
+// light around a tile
 fn rim(p: &Pen, r: R, rad: f32, f: f32, c: C) {
     let rad = rad.min(r.h / 2.0).max(0.01);
     let (sw, sh) = (r.w - 2.0 * rad, r.h - 2.0 * rad);
@@ -1659,7 +1632,6 @@ fn rim(p: &Pen, r: R, rad: f32, f: f32, c: C) {
     let all = 2.0 * (sw + sh) + 4.0 * arc;
     let at = |d: f32| -> (f32, f32) {
         let mut d = d;
-        // start in the middle of the top edge
         let segs = [sw / 2.0, arc, sh, arc, sw, arc, sh, arc, sw / 2.0];
         for (i, s) in segs.iter().enumerate() {
             if d <= *s || i == 8 {
@@ -1707,7 +1679,7 @@ pub fn foreground_lang() -> String {
     }
 }
 
-// Windows lets only the program with the newest input take the keyboard, so make some that does nothing
+// fake input, so we may take the keyboard
 pub fn fresh_input() {
     let i = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
     unsafe { SendInput(&[i], std::mem::size_of::<INPUT>() as i32) };

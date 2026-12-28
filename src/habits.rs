@@ -1,4 +1,4 @@
-// Things to do every day. Each one has its last week and how long it goes on
+// Daily habits
 use crate::{ai::days_since, bar::*, config, geom::*, gfx::*, icons::*, live::{self, DAYS}, panel::*, theme::*, ui::*, widgets::*};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -9,7 +9,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 pub struct Habit {
     pub id: u64,
     pub name: String,
-    // the days it was done, counted since 1970
+    // days since 1970
     pub days: Vec<i64>,
 }
 
@@ -25,7 +25,7 @@ fn today() -> i64 {
 }
 
 impl Habit {
-    // a day that isn't over can't break it
+    // today can't break it yet
     fn streak(&self, today: i64) -> usize {
         let from = if self.days.contains(&today) { today } else { today - 1 };
         (0..).take_while(|i| self.days.contains(&(from - i))).count()
@@ -145,7 +145,6 @@ impl Panel for Habits {
             changed();
             self.q.set("");
         }
-        // the boxes of the last seven days end here
         let end = r.r() - 44.0;
         let col = |i: usize| end - STEP * (6 - i) as f32 - STEP / 2.0;
         let area = R::new(r.x + 8.0, r.y + 110.0, r.w - 16.0, r.h - 118.0);
@@ -206,7 +205,7 @@ impl Panel for Habits {
                 self.sure = 0;
             }
             if ui.clicked(kx) {
-                // one that goes on for long is not gone with a single click
+                // ask before deleting a long one
                 if sure || h.days.len() < 3 { gone = h.id } else { self.sure = h.id }
             }
         }

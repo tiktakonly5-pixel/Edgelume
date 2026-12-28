@@ -120,7 +120,7 @@ pub struct Live {
     pub charging: bool,
     pub trash: u64,
     pub trash_n: u64,
-    // apps that use the microphone or camera now
+    // mic or camera in use
     pub mic: Vec<String>,
     pub cam: Vec<String>,
     // none = there is no microphone
@@ -128,9 +128,7 @@ pub struct Live {
     pub awake: bool,
     // still open, the next one first
     pub notes: Vec<String>,
-    // number of the first one, how many are done, and how many there are
     pub todo: (u64, usize, usize),
-    // what the calendar has next, with the days until then
     pub days: Vec<(String, i64)>,
     // habits done today, and all of them
     pub habits: (usize, usize),
@@ -311,7 +309,7 @@ fn media(rx: Receiver<Cmd>) {
             last = sig;
             put(|l| l.media = m);
         } else if let Some(m) = m {
-            // keep the clock right without waking the bar
+            // no wakeups for the clock
             LIVE.lock().unwrap().get_or_insert_with(Live::default).media = Some(m);
         }
     }
@@ -517,10 +515,8 @@ fn stats() {
                 let _ = GetDiskFreeSpaceExW(w!("C:\\"), Some(&mut f), Some(&mut a), None);
                 (gb(f), gb(a))
             });
-            // who listens or watches, like the dot on a phone
             let ears = (n % 2 == 0).then(crate::tools::listeners);
             let dev = (n % 45 == 0 && (wanted("devices") || n == 0)).then(devices);
-            // no tile shows these numbers: the bar has no reason to paint itself again
             let shown = n < 3 || dev.is_some() || ["rings", "system", "net", "storage", "devices"].iter().any(|w| wanted(w));
             let heard = {
                 let mut g = LIVE.lock().unwrap();
@@ -547,7 +543,7 @@ fn stats() {
             };
             poke_key(WM_LIVE, !(shown || heard) as usize);
             n += 1;
-            // on the full second: rings and clock move together, and the bar rests in between
+            // on the full second
             let ms = crate::widgets::now().wMilliseconds as u64;
             std::thread::sleep(Duration::from_millis(if n == 1 { 400 } else { 1002 - ms.min(999) + if ms > 900 { 1000 } else { 0 } }));
         }
@@ -592,7 +588,6 @@ fn devices() -> (Vec<Device>, bool) {
     (out, charging)
 }
 
-// what a device is, going by its name
 pub fn kind_of(name: &str) -> u8 {
     let l = name.to_lowercase();
     let any = |w: &[&str]| w.iter().any(|x| l.contains(x));
@@ -615,11 +610,11 @@ pub fn fetch(url: &str) -> Option<serde_json::Value> {
     ask(url, "").ok()
 }
 
-// Err(0) = no connection, anything else is what the server said
+// Err(0) = offline, else the status
 pub fn ask(url: &str, headers: &str) -> std::result::Result<serde_json::Value, u32> {
     load(url, headers, None).and_then(|b| serde_json::from_slice(&b).map_err(|_| 200))
 }
-// with a body it is sent as POST
+// body = POST
 pub fn load(url: &str, headers: &str, body: Option<&str>) -> std::result::Result<Vec<u8>, u32> {
     use windows::Win32::Networking::WinHttp::*;
     let (kind, rest) = url.split_once("://").ok_or(0u32)?;
@@ -634,7 +629,7 @@ pub fn load(url: &str, headers: &str, body: Option<&str>) -> std::result::Result
         let c = WinHttpConnect(s, &host, port, 0);
         let r = WinHttpOpenRequest(c, if body.is_some() { w!("POST") } else { w!("GET") }, &path, PCWSTR::null(), PCWSTR::null(), std::ptr::null(), if safe { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) });
         if !headers.is_empty() || url.contains("access_token=") {
-            // a key never travels on to another address
+            // never send a key to another host
             let _ = WinHttpSetOption(Some(r), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_le_bytes()));
         }
         let mut all = vec![];
@@ -797,7 +792,6 @@ pub fn weather_word(code: u32) -> &'static str {
     }
 }
 
-// a cover that belongs to nobody: hills in front of an evening sun
 fn demo_cover() -> Arc<Rgba> {
     let n = 160usize;
     let mix = |a: [f32; 3], b: [f32; 3], t: f32| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t.clamp(0.0, 1.0));
@@ -819,7 +813,7 @@ fn demo_cover() -> Arc<Rgba> {
     Arc::new(Rgba { w: n as u32, h: n as u32, px })
 }
 
-// made-up values, only for the previews in settings
+// only for previews
 pub fn demo() -> Live {
     let day = |l: &str, hi, lo, code| Day { label: l.into(), hi, lo, code };
     let hour = |l: &str, t, code| Hour { label: l.into(), temp: t, code, day: true };
@@ -894,7 +888,7 @@ mod tests {
 #[cfg(test)]
 mod clock {
     use super::*;
-    // counts for real for 12 seconds: cargo test counts_time -- --ignored --nocapture
+    // cargo test counts_time -- --ignored --nocapture
     #[test]
     #[ignore]
     fn counts_time() {

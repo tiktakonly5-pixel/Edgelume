@@ -1,4 +1,4 @@
-// Drop files on the bar, take them out somewhere else later. The files stay where they are
+// Shelf for files. They stay where they are
 use crate::{apps, bar::*, config, geom::*, gfx::*, icons::*, live, panel::*, pics::*, pops::*, theme::*, ui::*, widgets::*};
 use std::{
     cell::{Cell, RefCell},
@@ -27,7 +27,6 @@ fn changed() {
     }
     live::put(|l| l.shelf = n);
 }
-// files that were moved or deleted since are gone from here too
 pub fn tidy() {
     let old = with(|v| v.len());
     with(|v| v.retain(|f| Path::new(f).exists()));
@@ -51,7 +50,6 @@ fn remove(files: &[String]) {
     changed();
 }
 
-// what is being dragged over the bar now
 #[derive(Clone)]
 pub struct Over {
     pub hwnd: isize,
@@ -62,7 +60,6 @@ pub struct Over {
 
 thread_local! {
     static OVER: RefCell<Option<Over>> = const { RefCell::new(None) };
-    // our own files are on their way out
     static OUT: Cell<bool> = const { Cell::new(false) };
     static TICK: Cell<Option<*mut (dyn FnMut() + 'static)>> = const { Cell::new(None) };
 }
@@ -83,7 +80,7 @@ impl Target_Impl {
         OVER.with_borrow_mut(|o| {
             let files = files.or(o.take().map(|o| o.files)).unwrap_or_default();
             let ok = !files.is_empty() && !OUT.get();
-            // offer what the source allows, a link is the most honest one
+            // a link if allowed
             let can = unsafe { *how };
             let e = if !ok { DROPEFFECT_NONE } else if can.contains(DROPEFFECT_LINK) { DROPEFFECT_LINK } else { can & DROPEFFECT_COPY };
             unsafe { *how = e };
@@ -178,7 +175,7 @@ fn object(files: &[String]) -> Result<IDataObject> {
     }
 }
 
-// Runs until the user lets go. tick keeps the bar moving meanwhile. True = somebody took the files
+// true = files were taken
 pub fn drag_out(files: &[String], tick: &mut dyn FnMut()) -> bool {
     if crate::dry(&format!("drag out {files:?}")) {
         return false;
@@ -233,7 +230,7 @@ impl Panel for Shelf {
     fn draw(&mut self, ui: &mut Ui, sh: &mut Shared, th: &Theme, r: R) -> Vec<Act> {
         if !crate::unseen() && self.look.is_none_or(|t| t.elapsed().as_secs() >= 2) {
             self.look = Some(Instant::now());
-            // a folder on the network can take its time
+            // network folders can be slow
             std::thread::spawn(tidy);
         }
         let mut acts = vec![];
@@ -360,7 +357,6 @@ impl Panel for Shelf {
     }
 }
 
-// a file dropped on an app opens with it
 pub fn open_with(app: &str, files: &[String]) -> bool {
     let app = apps::real(app);
     if !app.to_lowercase().ends_with(".exe") && !app.to_lowercase().ends_with(".lnk") {
@@ -388,7 +384,6 @@ pub fn fake(o: Option<Over>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // the same calls Explorer makes when something is dragged over the bar
     #[test]
     fn dropping() {
         unsafe {

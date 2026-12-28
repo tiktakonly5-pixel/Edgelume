@@ -1,5 +1,4 @@
-// How much of each AI plan is used up.
-// Claude and ChatGPT are read from their own tools on this PC, the others are asked with a key of the user
+// AI limits: Claude, ChatGPT and others
 use crate::{config, geom::*, gfx::*, icons::*, live::*, logos::*, panel::*, theme::*, ui::*, widgets::*};
 use serde_json::Value;
 use std::{
@@ -32,7 +31,7 @@ pub struct Maker {
     pub logo: &'static str,
     pub from: From,
     pub note: &'static str,
-    // where its own usage page is, and where keys are made
+    // usage page, page for keys
     pub page: &'static str,
     pub keys: &'static str,
 }
@@ -62,7 +61,7 @@ pub enum Mood {
     BadKey,
     Offline,
     Missing,
-    // it answers, but there is nothing to show
+    // works, but nothing to show
     Empty,
 }
 impl Mood {
@@ -97,7 +96,7 @@ impl Mood {
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Meter {
     pub name: String,
-    // share of the limit, for things that have one
+    // share of the limit
     pub used: Option<f32>,
     pub value: String,
     // when it starts over, unix time
@@ -110,7 +109,7 @@ impl Meter {
     fn text(name: impl Into<String>, value: impl Into<String>) -> Meter {
         Meter { name: name.into(), value: value.into(), ..Default::default() }
     }
-    // a limit that has started over in the meantime is empty again
+    // limit already started over
     fn now(&self) -> (Option<f32>, i64) {
         if self.reset != 0 && self.reset <= unix() { (self.used.map(|_| 0.0), 0) } else { (self.used, self.reset) }
     }
@@ -182,7 +181,7 @@ fn clock(t: i64, h24: bool, short: bool) -> String {
         _ => format!("{h}:{:02} {half}", s.wMinute),
     }
 }
-// for the tile: "2h 14m", later than a day: "Fri 1AM"
+// "2h 14m" or "Fri 1AM"
 fn until(t: i64, h24: bool) -> String {
     let left = t - unix();
     match left {
@@ -214,7 +213,7 @@ fn num(v: &Value) -> Option<f64> {
     v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
 }
 
-// keys: only this Windows user can open them
+// only this Windows user can read them
 
 fn keyring() -> PathBuf {
     config::dir().join("ai-keys.json")
@@ -261,7 +260,7 @@ pub fn read(m: &Maker) -> Report {
         From::Local => ollama(),
         From::Key => match key_of(m.id) {
             None => Report::mood(Mood::NoKey),
-            // a line break in a key would end up in the request
+            // no line breaks in keys
             Some(k) if k.chars().any(|c| c.is_control() || !c.is_ascii()) => Report::mood(Mood::BadKey),
             Some(k) => with_key(m.id, &k),
         },
@@ -327,7 +326,6 @@ fn elevenlabs(v: &Value) -> Vec<Meter> {
 fn kimi(v: &Value) -> Vec<Meter> {
     num(&v["data"]["available_balance"]).map(|b| Meter::text("Balance", money(b, ""))).into_iter().collect()
 }
-// both answer day by day from the first of the month
 fn by_day(days: &Value, day: usize, amount: impl Fn(&Value) -> f64) -> Vec<Meter> {
     let sums: Vec<f64> = days["data"].as_array().into_iter().flatten().map(|d| d["results"].as_array().into_iter().flatten().map(&amount).sum()).collect();
     vec![Meter::text("Month", money(sums.iter().sum(), "")), Meter::text("Today", money(sums.get(day - 1).copied().unwrap_or(0.0), ""))]
@@ -349,7 +347,7 @@ fn ollama() -> Report {
     Report::fine(m)
 }
 
-// files that fit a path with * in it
+// files that match a path with *
 fn glob(p: &str) -> Vec<PathBuf> {
     let mut v = vec![PathBuf::new()];
     for part in p.split('\\') {
@@ -385,7 +383,7 @@ fn find_claude() -> Option<PathBuf> {
     v.into_iter().max_by_key(|p| when(p))
 }
 
-// Claude Code has a report of its own limits. It costs nothing and no model runs
+// costs nothing, no model runs
 fn claude() -> Report {
     let Some(exe) = find_claude() else { return Report::mood(Mood::Missing) };
     let mut c = Command::new(exe);
@@ -442,7 +440,7 @@ fn claude_limits(v: &Value) -> Report {
     Report::fine(m.collect())
 }
 
-// Codex writes the limits of the ChatGPT plan into the log of every chat
+// Codex logs the limits
 fn codex() -> Report {
     let home = std::env::var("CODEX_HOME").unwrap_or_else(|_| std::env::var("USERPROFILE").unwrap_or_default() + "\\.codex");
     let mut v = glob(&format!("{home}\\sessions\\*\\*\\*\\*"));
@@ -459,7 +457,7 @@ fn last_limits(p: &Path) -> Option<String> {
     use std::io::*;
     let mut f = std::fs::File::open(p).ok()?;
     let len = f.metadata().ok()?.len();
-    // logs can be huge, the newest numbers are at the end
+    // logs are huge, read the end
     for back in [1u64 << 19, 6 << 20] {
         f.seek(SeekFrom::Start(len.saturating_sub(back))).ok()?;
         let mut b = vec![];
@@ -508,7 +506,6 @@ pub fn busy(id: &str) -> Option<Instant> {
     BUSY.lock().unwrap().as_ref().filter(|b| b.0 == id).map(|b| b.1)
 }
 
-// looks after all tiles that are on the bar
 pub fn work() {
     if crate::testing() {
         return;
@@ -539,12 +536,12 @@ pub fn work() {
             let mut new = read(m);
             *BUSY.lock().unwrap() = None;
             let same = new.meters == old.meters;
-            // without a connection the last numbers are better than none
+            // offline: keep the old numbers
             if new.mood == Mood::Offline && old.mood == Mood::Fine && m.from != From::Local {
                 new = old;
             }
             put(|l| drop(l.ai.insert(m.id.into(), new)));
-            // the longer nothing changes, the less often it is asked
+            // ask less if nothing changes
             let (low, high) = match m.from {
                 From::Codex | From::Local => (20, 20),
                 From::Claude => (180, 900),
@@ -596,7 +593,6 @@ pub fn tile(ui: &mut Ui, th: &Theme, m: &Maker, rep: Option<&Report>, h24: bool,
     }
     let bx = x + 53.0;
     let mid = end - 43.0;
-    // both bars end at the same place, before the longer time
     let times: Vec<String> = two.iter().map(|v| until(v.now().1, h24)).collect();
     let tw = times.iter().map(|t| ui.pen.tw(t, 10.5, 500)).fold(0.0, f32::max);
     let stop = mid - if tw > 0.0 { tw.max(38.0) + 9.0 } else { 0.0 };
@@ -613,7 +609,7 @@ pub fn tile(ui: &mut Ui, th: &Theme, m: &Maker, rep: Option<&Report>, h24: bool,
     }
 }
 
-// turns warm when there is not much left
+// warm colour when almost empty
 fn full_bar(ui: &mut Ui, th: &Theme, b: R, f: f32) {
     let mut t = *th;
     if f > 0.88 && !th.bevel {
@@ -735,7 +731,6 @@ pub fn demo() -> BTreeMap<String, Report> {
 mod tests {
     use super::*;
     use serde_json::json;
-    // asks the real services on this PC: cargo test real_numbers -- --ignored --nocapture
     #[test]
     #[ignore]
     fn real_numbers() {

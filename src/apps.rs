@@ -30,7 +30,7 @@ pub struct StartApp {
     pub name: String,
     pub low: String,
     pub path: String,
-    // how often it was started, Windows counts that
+    // how often it was started
     pub runs: u32,
     // "cmd" for cmd.exe
     pub exe: String,
@@ -51,7 +51,7 @@ enum Req {
 
 pub static APPS: Mutex<Option<Apps>> = Mutex::new(None);
 static REQ: OnceLock<Mutex<Sender<Req>>> = OnceLock::new();
-// icons still to load, the last one goes first
+// last one goes first
 static ICONS: (Mutex<Vec<(String, String)>>, Condvar) = (Mutex::new(vec![]), Condvar::new());
 
 pub fn with<T>(f: impl FnOnce(&mut Apps) -> T) -> T {
@@ -68,7 +68,6 @@ pub fn scan() {
 }
 pub fn want_icon(key: &str, path: &str) {
     let mut v = ICONS.0.lock().unwrap();
-    // what is on the screen now comes before what was scrolled away
     if v.last().is_some_and(|x| x.0 == key) {
         return;
     }
@@ -76,7 +75,6 @@ pub fn want_icon(key: &str, path: &str) {
     v.push((key.into(), path.into()));
     ICONS.1.notify_one();
 }
-// loads the icons of all apps while nothing else is wanted, so the long list has them at once
 pub fn all_icons() {
     let list: Vec<(String, String)> = with(|a| a.index.iter().map(|s| (format!("find:{}", s.path), s.path.clone())).filter(|s| !a.icons.contains_key(&s.0)).collect());
     let mut v = ICONS.0.lock().unwrap();
@@ -105,8 +103,7 @@ fn launch(path: &str, how: &str) {
     unsafe { ShellExecuteW(None, &verb, &HSTRING::from(file), &HSTRING::from(args), None, SW_SHOWNORMAL) };
 }
 
-// Discord and friends live in a folder that is renamed with every update.
-// They are kept as folder\name.exe, and this finds the newest real one
+// Discord etc. rename their folder on update
 pub fn real(path: &str) -> String {
     let p = Path::new(path);
     if path.starts_with("shell:") || path.contains("//") || !path.to_lowercase().ends_with(".exe") || p.exists() {
@@ -133,7 +130,6 @@ fn steady(exe: &str) -> String {
     }
 }
 
-// the program and arguments behind an entry of the apps folder
 pub fn target(path: &str) -> Option<(String, String)> {
     if !path.starts_with("shell:") {
         return Some((real(path), String::new()));
@@ -151,7 +147,7 @@ pub fn target(path: &str) -> Option<(String, String)> {
     }
 }
 
-// makes a bar pin out of an entry of the apps folder, with the key its windows will have
+// pin from an apps folder entry
 pub fn pin_of(name: &str, path: &str) -> Pin {
     let id = path.trim_start_matches("shell:AppsFolder\\");
     let mut key = path.to_lowercase();
@@ -217,17 +213,15 @@ pub fn start() {
             drop(v);
             let list = k.starts_with("find:");
             if !with(|a| a.icons.contains_key(&k)) {
-                // a long list must not slow down what moves on the screen
                 unsafe {
                     let _ = SetThreadPriority(GetCurrentThread(), if list { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_PRIORITY_NORMAL });
                 }
-                // lists show icons small, so they need less memory
                 let i = icon(&p, if list { 72 } else { 160 }).map(Arc::new);
                 with(|a| a.icons.insert(k, i));
             } else if !last {
                 continue;
             }
-            // each call paints the bars, so many icons share one
+            // one repaint for many icons
             if !list {
                 crate::live::poke();
             } else if last || told.elapsed().as_millis() > 120 {
@@ -239,7 +233,6 @@ pub fn start() {
     reindex();
 }
 
-// reads the list of installed apps again, it takes a moment
 pub fn reindex() {
     let _ = std::thread::Builder::new().name("index".into()).spawn(|| {
         unsafe {
@@ -252,7 +245,7 @@ pub fn reindex() {
     });
 }
 
-// Old installers write Cyrillic names with the wrong letters: "Çîâ" is really "Зов"
+// fix broken Cyrillic names
 pub fn mend(s: &str) -> String {
     let odd = |c: char| ('\u{C0}'..='\u{FF}').contains(&c);
     if !s.split(|c: char| !c.is_alphanumeric()).any(|w| w.chars().count() > 2 && w.chars().all(odd)) {
@@ -274,7 +267,7 @@ pub fn mend(s: &str) -> String {
         .collect()
 }
 
-// manuals, web links and folders are in the list too, but they are not apps
+// skip manuals and links
 fn is_app(low: &str, id: &str) -> bool {
     let id = id.to_lowercase();
     let doc = [".html", ".htm", ".chm", ".pdf", ".txt", ".rtf", ".url", ".md", ".ini", ".log"].iter().any(|e| id.ends_with(e));
@@ -282,7 +275,7 @@ fn is_app(low: &str, id: &str) -> bool {
     !(doc || folder || id.starts_with("http") || low.contains("uninstall") || low.starts_with("remove "))
 }
 
-// how often each app was started, Explorer keeps count
+// Explorer counts the starts
 fn runs() -> HashMap<String, u32> {
     let mut out = HashMap::new();
     unsafe {
@@ -314,7 +307,6 @@ fn runs() -> HashMap<String, u32> {
     out
 }
 
-// what people type for tools that hide their file name
 const SHORT: &[(&str, &str)] = &[
     ("command prompt", "cmd"),
     ("registry editor", "regedit"),
@@ -338,7 +330,7 @@ fn exe_name(low: &str, id: &str) -> String {
     [".exe", ".msc", ".cpl"].iter().find_map(|e| f.strip_suffix(e)).unwrap_or("").into()
 }
 
-// a program somebody typed by its file name, like in the Run box
+// typed like in the Run box
 pub fn typed(q: &str) -> Option<(String, String)> {
     if q.len() < 2 || !q.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
         return None;
@@ -402,7 +394,7 @@ pub fn class(h: HWND) -> String {
     String::from_utf16_lossy(&b[..n as usize])
 }
 
-// the same rules Windows uses for its own taskbar
+// same rules as the Windows taskbar
 fn on_taskbar(h: HWND) -> bool {
     unsafe {
         if !IsWindowVisible(h).as_bool() || GetWindowTextLengthW(h) == 0 {
@@ -434,13 +426,13 @@ fn window_id(h: HWND) -> Option<String> {
     }
 }
 
-// key and launch path of the app in this window
+// key and path of this window's app
 pub fn who(h: HWND) -> Option<(String, String)> {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
     owner(h, pid)
 }
-// key and launch path of the app that owns a window
+// key and path of the window's app
 fn owner(h: HWND, pid: u32) -> Option<(String, String)> {
     if class(h) == "ApplicationFrameWindow" {
         return window_id(h).map(store);
@@ -481,7 +473,7 @@ pub fn of_process(pid: u32) -> Option<(String, String)> {
     }
 }
 
-// Services do not let us look at them, but Windows still tells where their program is
+// services hide, ask Windows instead
 fn locked_process(pid: u32) -> Option<String> {
     #[repr(C)]
     struct Ask {
@@ -578,7 +570,7 @@ fn windows_now(cache: &mut HashMap<(isize, u32), (String, String)>) -> Vec<Win> 
         }
         out.push(Win { hwnd: h.0 as isize, key, title: title(h) });
     }
-    // keep a steady order, EnumWindows sorts by what was used last
+    // keep the order steady
     out.sort_by_key(|w| w.hwnd);
     out
 }
@@ -651,7 +643,7 @@ pub fn icon(path: &str, size: u32) -> Option<Rgba> {
     }
 }
 
-// old programs only have small icons. Windows puts those in the middle of an empty box with a thin line around
+// old apps only have small icons
 fn framed(r: &Rgba) -> bool {
     let n = r.w as usize;
     if n < 100 || r.h != r.w {
@@ -662,7 +654,7 @@ fn framed(r: &Rgba) -> bool {
     (0..4).any(|d| ring(d).all(|p| a(p.0, p.1) > 24)) && (6..24).step_by(6).all(|d| ring(d).all(|p| a(p.0, p.1) < 24))
 }
 
-// Windows puts store app logos on a coloured square. The app's folder has them without it
+// store logos without the coloured square
 fn store_logo(path: &str) -> Option<Rgba> {
     let (dir, logo, wic) = unsafe {
         let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
@@ -690,7 +682,7 @@ fn store_logo(path: &str) -> Option<Rgba> {
     (size >= 48).then(|| crate::wallpaper::decode(&wic, &file, 256).ok())?
 }
 
-// takes away a one-colour square behind a logo
+// remove the square behind a logo
 fn unplate(r: &mut Rgba) {
     let (w, n) = (r.w as usize, r.px.len() / 4);
     let at = |i: usize| [r.px[i * 4], r.px[i * 4 + 1], r.px[i * 4 + 2], r.px[i * 4 + 3]];
@@ -749,7 +741,7 @@ pub fn from_hicon(h: HICON) -> Option<Rgba> {
     }
 }
 
-// cut empty borders and scale to a square, so every icon looks equally big
+// trim and make it square
 pub fn trim(s: &Rgba, size: u32) -> Option<Rgba> {
     let (w, h) = (s.w as usize, s.h as usize);
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
@@ -763,7 +755,7 @@ pub fn trim(s: &Rgba, size: u32) -> Option<Rgba> {
     if x1 <= x0 {
         return None;
     }
-    // big ones get smaller, small ones stay as they are
+    // only make big ones smaller
     let side = (x1 - x0).max(y1 - y0);
     let size = size.min(side as u32);
     let half = side as f32 / 2.0;
@@ -771,7 +763,7 @@ pub fn trim(s: &Rgba, size: u32) -> Option<Rgba> {
     Some(Rgba { w: size, h: size, px })
 }
 
-// what the user has pinned to the Windows taskbar, in the same order
+// pins of the Windows taskbar
 pub fn windows_pins() -> Vec<Pin> {
     let dir = std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar");
     let blob = unsafe {
@@ -801,7 +793,7 @@ pub fn windows_pins() -> Vec<Pin> {
             Some((find(&f), n))
         })
         .collect();
-    // store apps only live in the registry blob
+    // store apps are only in the registry
     for off in 0..2 {
         let u: Vec<u16> = blob.get(off..).unwrap_or(&[]).chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let mut i = 0;
@@ -867,7 +859,7 @@ pub fn activate(h: isize) {
     go(h, false)
 }
 fn go(h: isize, bring: bool) {
-    // on its way out it is still open for a moment
+    // still closing
     let here = !unsafe { IsIconic(HWND(h as _)).as_bool() } && crate::fly::heads(h) != Some(true);
     if here || !crate::fly::ask(h, false, bring) {
         activate_now(h, bring);
@@ -888,13 +880,12 @@ pub fn activate_now(h: isize, bring: bool) {
         }
     }
 }
-// the same, but we are not the program that is in use right now
 pub fn bring(h: isize) {
     if !crate::dry("bring window to front") {
         go(h, true);
     }
 }
-// what a click on its icon does: true = it goes away. A window on its way turns around
+// true = it hides
 pub fn leaves(h: isize, front: bool) -> bool {
     crate::fly::heads(h).map_or_else(|| front && !unsafe { IsIconic(HWND(h as _)).as_bool() }, |away| !away)
 }
@@ -930,7 +921,7 @@ pub fn close(h: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // saves an icon to look at: set EDGELUME_ICON to its path and EDGELUME_OUT to a file
+    // saves an icon, for testing
     #[test]
     #[ignore]
     fn dump_icon() {
@@ -966,7 +957,7 @@ mod tests {
             assert_eq!(is_app(name, id), yes, "{name}");
         }
     }
-    // apps that rename their folder with every update
+    // these rename their folder on update
     #[test]
     fn moving_apps() {
         let d = std::env::temp_dir().join(format!("edgelume-test-{}", std::process::id()));

@@ -1,5 +1,5 @@
-// Remembers what was copied. Only in memory, only when the user switched it on,
-// and never what a password manager marks as secret. Pinned texts are kept, locked to the Windows account
+// Clipboard history. Memory only, off by default,
+// skips password managers. Pins are encrypted
 use crate::{ai, apps, bar::*, config, geom::*, gfx::*, icons::*, live, panel::*, pics::*, theme::*, ui::*, wallpaper::*, widgets::*};
 use std::{
     sync::{
@@ -37,7 +37,7 @@ pub struct Clip {
     pub id: u64,
     pub what: What,
     pub text: String,
-    // the same with its fonts and colours, for programs that want it
+    // with fonts and colours
     rich: Vec<(u32, Vec<u8>)>,
     png: Vec<u8>,
     small: Option<Arc<Rgba>>,
@@ -100,7 +100,6 @@ fn keep(mut c: Clip) {
     if let Some(i) = l.iter().position(|o| o.same(&c)) {
         let old = l.remove(i);
         (c.id, c.pin) = (old.id, old.pin);
-        // when it was pasted from here, we are the last owner
         if c.exe.to_lowercase().ends_with("\\edgelume.exe") {
             c.exe = old.exe.clone();
         }
@@ -247,7 +246,6 @@ fn files(b: &[u8]) -> Vec<String> {
     u.split(|c| *c == 0).take_while(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
 }
 fn drop_list(v: &[String]) -> Vec<u8> {
-    // DROPFILES: where the names start, no point, wide letters
     let mut b: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).collect();
     for f in v {
         b.extend(f.encode_utf16().chain([0]).flat_map(|c| c.to_le_bytes()));
@@ -256,7 +254,7 @@ fn drop_list(v: &[String]) -> Vec<u8> {
     b
 }
 
-// a picture from the clipboard has no file header, add one
+// add a file header
 fn bmp(b: &[u8]) -> Option<Vec<u8>> {
     let n = |i: usize| b.get(i..i + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
     let (head, bits, how, used) = (n(0)?, n(12)? >> 16, n(16)?, n(32)?);
@@ -278,7 +276,7 @@ fn dib(p: &Rgba) -> Vec<u8> {
     b
 }
 
-// puts it back on the clipboard, plain = only the letters
+// plain = only text
 pub fn copy(id: u64, plain: bool) -> bool {
     let Some(c) = LIST.lock().unwrap().iter().find(|c| c.id == id).cloned() else { return false };
     if crate::dry(&format!("copy clip {:?} plain {plain}", c.what)) {
@@ -618,13 +616,12 @@ mod tests {
         assert_eq!(files(&drop_list(&v)), v);
         assert!(files(&[1, 2, 3]).is_empty());
     }
-    // needs a program of its own, because it leaves the user's desktop
     #[test]
     fn clipboard() {
         let o = std::process::Command::new(std::env::current_exe().unwrap()).args(["--ignored", "--exact", "clips::tests::whole_way"]).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stdout));
     }
-    // a clipboard of its own: every window station has one, the user's is not touched
+    // its own clipboard, not the user's
     #[test]
     #[ignore]
     fn whole_way() {
@@ -670,7 +667,7 @@ mod tests {
                 write(format(w!("CanIncludeInClipboardHistory")), &[0; 4]);
             }
             assert!(look(h).is_none());
-            // the same thing twice is kept once, pins survive
+            // no doubles, pins stay
             for s in ["a", "b", "a"] {
                 keep(of_text(s.into()));
             }
@@ -684,7 +681,6 @@ mod tests {
                 let l = LIST.lock().unwrap();
                 assert!(l.len() == MOST && l.iter().any(|c| c.text == "b") && !l.iter().any(|c| c.text == "a"));
             }
-            // the watcher itself: off keeps nothing, on hears about every copy
             let mut cfg = config::Config::default();
             let wait = || std::thread::sleep(Duration::from_millis(250));
             watch(&cfg);
@@ -697,7 +693,6 @@ mod tests {
                 wait();
             }
             assert_eq!(LIST.lock().unwrap().iter().filter(|c| !c.pin).map(|c| c.text.clone()).collect::<Vec<_>>(), ["two", "one"]);
-            // taking one from the list moves it up
             let id = LIST.lock().unwrap().iter().find(|c| c.text == "one").unwrap().id;
             assert!(copy(id, false));
             wait();

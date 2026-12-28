@@ -17,7 +17,7 @@ pub enum MenuAct {
     Where(String),
     Copy(String),
     Pin(String),
-    // name and path of an entry of the apps folder
+    // name and path from the apps folder
     PinApp(String, String),
     Unpin(String),
     StartPin(String, String),
@@ -27,7 +27,6 @@ pub enum MenuAct {
     CloseAll(String),
     Focus(isize),
     Remove(String),
-    // the next face of a widget, and the page with all of them
     NextFace(usize),
     Style(usize),
     Settings,
@@ -82,7 +81,7 @@ pub struct Pop {
     seen: Instant,
     armed: usize,
     art: Option<(usize, ID2D1Bitmap1)>,
-    // place in the song while it is dragged, and since when it was let go
+    // position while dragging
     seek: Option<(f32, Option<Instant>)>,
 }
 
@@ -125,7 +124,6 @@ impl Pop {
     pub fn is_preview(&self) -> bool {
         matches!(self.body, Body::Wins(_))
     }
-    // a line of text, too small for glass
     fn small(&self) -> bool {
         matches!(self.body, Body::Tip(_) | Body::Toast(..))
     }
@@ -141,7 +139,6 @@ impl Pop {
             pop_radius(th, self.h.x)
         }
     }
-    // what the rows inside have to fit into. Somebody who picked their own corners for them keeps those
     fn inner(&self, th: &Theme) -> Rad {
         if th.is_own(K::PopIn) { Rad::default() } else { self.radius(th) }
     }
@@ -151,17 +148,14 @@ impl Pop {
     pub fn rect(&self) -> R {
         self.full().scale_at(self.grow(), self.x.x, self.bottom)
     }
-    // panels open a touch smaller, labels and previews just fade in where they belong
     fn grow(&self) -> f32 {
         if self.is_hint() || self.is_toast() { 1.0 } else { 0.975 + 0.025 * self.born.x }
     }
 }
 
-// a window in the preview: its picture, and what is around it
 const HEAD: f32 = 40.0;
 const EDGE: f32 = 8.0;
 
-// how wide the cards of these windows are, and how tall their pictures
 fn cards(wins: &[apps::Win], room: f32, pic: f32) -> (Vec<f32>, f32) {
     let shape: Vec<f32> = wins.iter().take(8).map(|w| crate::thumbs::shape(w.hwnd)).map(|s| (s.0 / s.1).clamp(0.9, 1.9)).collect();
     let around = shape.len() as f32 * EDGE * 2.0 + 8.0;
@@ -169,7 +163,7 @@ fn cards(wins: &[apps::Win], room: f32, pic: f32) -> (Vec<f32>, f32) {
     (shape.iter().map(|s| (s * h).round() + EDGE * 2.0).collect(), h)
 }
 
-// icon and name of a window with an x, over the place for its picture. r = the whole card
+// r = the whole card
 pub fn win_head(ui: &mut Ui, sh: &mut Shared, th: &Theme, w: &apps::Win, r: R, lit: f32, ghost: bool) -> bool {
     let y = r.y + HEAD / 2.0 + 1.0;
     let i = ui.pen.snap(R::mid(r.x + EDGE + 11.0, y, 20.0, 20.0));
@@ -183,7 +177,6 @@ pub fn win_head(ui: &mut Ui, sh: &mut Shared, th: &Theme, w: &apps::Win, r: R, l
 }
 
 impl Bar {
-    // the panel with background apps waits while one of them shows its menu
     pub fn waits_for_menu(&self) -> bool {
         self.pop.as_ref().is_some_and(|p| p.kind() == Some(PopKind::Tray)) && self.menu.is_some_and(|t| self.ui.inside || t.elapsed().as_millis() < 2000)
     }
@@ -242,7 +235,6 @@ impl Bar {
         }
     }
 
-    // something was started: its window takes the keyboard itself, if it has one
     fn linger(&mut self) {
         if self.back.is_some() {
             self.back = Some(Instant::now() + Duration::from_millis(1500));
@@ -317,7 +309,7 @@ impl Bar {
                     self.open(Body::Toast(s, 3.0), &key);
                     continue;
                 }
-                // the panel goes first, so it isn't in the picture
+                // close first, not in the picture
                 Act::Tool(t) => {
                     sh.tool = Some((t, Instant::now()));
                     self.close_pop();
@@ -640,7 +632,6 @@ impl Bar {
         };
         let ax = self.tiles.iter().find(|t| t.key == p.anchor).map(|t| t.r.cx()).unwrap_or(p.x.x);
         let x = ax.clamp((w / 2.0 + 8.0).min(sw / 2.0), (sw - w / 2.0 - 8.0).max(sw / 2.0));
-        // clear of an icon that is still growing
         let lift = if p.is_hint() && p.anchor.starts_with("app:") { (th.v(K::BarH) * (sh.cfg.zoom - 1.0) - th.v(K::BarPad)).max(0.0) } else { 0.0 };
         p.bottom = by - th.v(K::PopAway) - lift;
         if p.w.x == 0.0 || !p.is_preview() && !p.wants_mouse() && p.swap.x == 0.0 {
@@ -690,12 +681,11 @@ impl Bar {
         slab(&self.ui.pen, th, p.rect(), p.radius(th), a, p.small());
     }
 
-    // draws the content of a panel. ghost = closing, takes no input
+    // ghost = closing, no input
     fn inside(&mut self, sh: &mut Shared, th: &Theme, p: &mut Pop, r: R, acts: &mut Vec<(Act, String)>, ghost: bool) -> Option<MenuAct> {
         let ui = &mut self.ui;
         match &mut p.body {
             Body::Panel(q) => {
-                // a closing panel must not eat what is typed into the next one
                 let keep = ghost.then(|| (std::mem::take(&mut ui.text), std::mem::take(&mut ui.keys), std::mem::take(&mut ui.wheel), ui.click, ui.rclick));
                 ui.ghost = ghost;
                 let v = q.draw(ui, sh, th, r);
@@ -826,7 +816,6 @@ impl Bar {
                     if held {
                         p.seek = Some((((ui.mouse_at().0 - b.x) / b.w).clamp(0.0, 1.0), None));
                     } else if let Some((f, None)) = p.seek {
-                        // let go: jump there, and wait for the player to follow
                         acts.push((Act::Do(Cmd::Seek(f * m.len)), String::new()));
                         p.seek = Some((f, Some(Instant::now())));
                     }
@@ -869,7 +858,6 @@ impl Bar {
     }
 }
 
-// big panels are a little rounder, but only as long as nobody picked something else
 pub fn pop_radius(th: &Theme, h: f32) -> Rad {
     let k = if th.is_own(K::PopR) { 1.0 } else { 0.94 + 0.3 * ((h - 160.0) / 240.0).clamp(0.0, 1.0) };
     th.rad(K::PopR).times(k)

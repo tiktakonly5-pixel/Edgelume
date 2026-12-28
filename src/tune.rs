@@ -1,4 +1,4 @@
-// The Customize page: every corner, size and colour, below a picture of it that stays in view
+// Customize page
 use super::*;
 use crate::{art::Skin, custom, float, panel::pill, pops};
 
@@ -6,11 +6,9 @@ use crate::{art::Skin, custom, float, panel::pill, pops};
 mod dress_tab;
 
 pub const TABS: &[&str] = &["Styles", "Bar", "Icons", "Panels", "Notifications", "Alt + Tab", "Window", "Buttons", "Colours", "Text", "Motion", "Widgets"];
-// Widgets came last but stands near the front
 const ORDER: [usize; 12] = [0, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 pub const WIDGET_TAB: usize = 11;
 
-// what the colour picker works on: a colour of the theme, or the tile of one widget
 #[derive(Clone, Copy, PartialEq)]
 pub enum Spot {
     Hue(Hue),
@@ -33,7 +31,7 @@ impl Spot {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Item {
-    // one value for all four corners, or one for each
+    // one for all corners, or four
     Corners(K),
     One(K),
     Shapes,
@@ -110,7 +108,6 @@ const SWATCHES: [u32; 24] = [
 
 pub struct Tune {
     pub tab: usize,
-    // the widget whose faces are shown, a place in faces::FACES
     pub at: usize,
     // where the page begins
     top: f32,
@@ -118,7 +115,7 @@ pub struct Tune {
     hsv: (f32, f32, f32),
     pub hex: Field,
     undo: Vec<Kept>,
-    // what was changed last, so that dragging a slider is one step
+    // one slider drag = one undo step
     step: (u64, Option<Instant>),
     fonts: Option<Vec<String>>,
     say: String,
@@ -140,7 +137,7 @@ impl Set {
         (c.theme, c.icons, c.custom) = (l.theme, l.icons, l.custom);
         self.change();
     }
-    // every change goes through here, so it can be taken back
+    // every change, for undo
     fn custom(&mut self, what: u64, f: impl FnOnce(&mut Custom)) {
         self.remember(what);
         f(&mut self.sh.cfg.custom);
@@ -177,7 +174,6 @@ impl Set {
             self.custom(sub(id("hue"), h.n()), |x| h.paint(x, c));
         }
     }
-    // the picker shows the colour that is used now
     fn show_hue(&mut self) {
         if let Some(h) = self.tune.hue {
             let c = self.spot_now(h);
@@ -212,7 +208,6 @@ impl Set {
         C(c.0, c.1, c.2, 1.0)
     }
 
-    // the upper part of the page, it does not scroll. Returns how tall it is
     pub fn tune_head(&mut self, th: &Theme, a: R) -> f32 {
         let y = a.y + 26.0;
         self.ui.pen.text("Customize", a.x + 2.0, y, 25.0, 600, th.text, Al::L);
@@ -259,7 +254,6 @@ impl Set {
         self.ui.pen.unclip_round();
         self.ui.pen.stroke(b, rad, 1.0, th.track.a(0.5));
 
-        // the tabs, on two lines when the window is small
         let (mut x, mut y) = (a.x, b.b() + 12.0);
         let mut at = R::default();
         let mut boxes = vec![];
@@ -367,7 +361,6 @@ impl Set {
         }
     }
 
-    // name and note of a row, with an arrow that brings the old value back. left = where the control begins
     fn words(&mut self, th: &Theme, r: R, k: u64, left: f32, name: &str, note: &str, own: bool) -> bool {
         let p = &self.ui.pen;
         let (cy, w) = (r.y + row_h() / 2.0, left - r.x - 58.0);
@@ -388,7 +381,6 @@ impl Set {
         hit
     }
 
-    // something opens at the lower end of the window: the page moves up with it
     fn reveal(&mut self, b: f32) {
         let over = b + 14.0 - self.surf.h as f32 / self.ui.scale;
         if over > 0.0 {
@@ -405,7 +397,6 @@ impl Set {
             One(n) => {
                 let d = &KNOBS[n as usize];
                 let v = self.sh.to.v(n);
-                // it does nothing with this theme or shape
                 let idle = self.ui.go(sub(k, 30), self.idle(n) as u32 as f32, SNAP);
                 self.ui.pen.alpha *= 1.0 - 0.6 * idle;
                 match d.unit {
@@ -552,7 +543,6 @@ impl Set {
         }
     }
 
-    // four corners, four sliders, and dots to pull at
     fn one_by_one(&mut self, th: &Theme, n: K, a: R, k: u64) {
         let d = &KNOBS[n as usize];
         self.ui.pen.clip(a);
@@ -571,7 +561,6 @@ impl Set {
             self.ui.pen.text(name, x, y - 14.0, 11.5, 500, th.dim, Al::L);
             self.ui.pen.text(&format!("{:.0}", v[i]), x + col, y - 14.0, 11.5, 600, th.text, Al::R);
             let mut new = slide(&mut self.ui, th, sub(k, 70 + i as u64), R::new(x, y + 2.0, col, 5.0), v[i].min(d.hi), (d.lo, d.hi, d.step));
-            // pull the dot into the box to make the corner rounder
             let (sx, sy) = (if left { 1.0 } else { -1.0 }, if up { 1.0 } else { -1.0 });
             let (cx, cy) = (if left { b.x } else { b.r() }, if up { b.y } else { b.b() });
             let kk = sub(k, 80 + i as u64);
@@ -650,7 +639,6 @@ impl Set {
             let a = R::new(r.x, r.y + row_h(), r.w, r.h - row_h());
             self.ui.pen.clip(a);
             let was = self.ui.clip.replace(clipped(&self.ui, a));
-            // while it closes it already belongs to another colour
             let ghost = std::mem::replace(&mut self.ui.ghost, !open);
             self.picker(th, Spot::Hue(h), R::new(a.x + 18.0, a.b() - 202.0, a.w - 36.0, 184.0), sub(id("picker"), h as u64), open);
             self.ui.ghost = ghost;
@@ -699,7 +687,6 @@ impl Set {
         self.ui.pen.circle(px, bar.cy(), 10.6, 1.2, C::k(0.35));
         self.ui.pen.dot(px, bar.cy(), 7.4, hsv(hu, 1.0, 1.0));
 
-        // ready ones, and a field for the exact number
         let x = sq.r() + 26.0;
         let n = (((a.r() - x + 6.0) / 34.0).floor() as usize).clamp(4, 12);
         for (i, c) in SWATCHES.iter().enumerate().take(n * 4) {
@@ -737,7 +724,6 @@ impl Set {
         }
     }
 
-    // ready-made styles, then the looks that were kept
     fn styles(&mut self, th: &Theme, x: f32, mut y: f32, w: f32) -> f32 {
         let gap = 14.0;
         let n = ((w + gap) / (250.0 + gap)).floor().max(2.0);
@@ -772,7 +758,6 @@ impl Set {
             let t = &dress(find(&l.theme), &l.custom);
             let look = t.look(&l.icons);
             let s = ((q.w - 24.0) / self.mini_width(t, &items).max(482.0)).min((q.h - 10.0) / bar_h(t));
-            // icons in the shape of that style, and not in the one of now
             let skin = std::mem::replace(&mut self.sh.skin, Skin::of(t));
             let style = CORNER.replace(t.pick(K::Style) as u8);
             self.mini(t, look, &items, (q.cx(), q.cy() + bar_h(t) * s / 2.0), s, q, src, k);
@@ -871,7 +856,6 @@ impl Set {
         }
     }
 
-    // a panel drawn k times as large as it really is. at = the middle of its lower edge
     #[allow(clippy::too_many_arguments)]
     fn sheet(&mut self, q: &Theme, at: (f32, f32), size: (f32, f32), k: f32, rad: Rad, card: R, src: R, inside: impl FnOnce(&mut Set, &Theme, R)) {
         let r = R::new(at.0 - size.0 / 2.0, at.1 - size.1, size.0, size.1);
@@ -889,7 +873,6 @@ impl Set {
     fn desk(&mut self, t: &Theme, b: R, src: R, look: Icons, seed: u64) {
         let items = self.sample(4, &["weather", "clock"]);
         let (away, gap) = (t.v(K::BarAway), t.v(K::PopAway));
-        // side by side, with the same space between them
         let wide = [250.0, peek_size(t).0, t.v(K::NoteWide)];
         let all = wide.iter().sum::<f32>() + 80.0;
         let k = ((b.h - 14.0) / (bar_h(t) + away + gap + 214.0)).min((b.w - 40.0) / self.mini_width(t, &items).max(all));
@@ -929,7 +912,6 @@ impl Set {
         self.sheet(&q, at, peek_size(t), k, q.rad(K::PeekR), card, src, |s, q, r| s.fake(q, r, 0, "Window", q.v(K::PeekPic), 0.4));
     }
 
-    // a window as previews and Alt + Tab show it
     fn fake(&mut self, q: &Theme, r: R, n: usize, name: &str, rad: f32, lit: f32) {
         let y = r.y + 21.0;
         if let Some(p) = self.sh.cfg.pins.get(n).cloned() {
@@ -1030,7 +1012,6 @@ impl Set {
         self.sheet(&q, (b.cx(), b.cy() + 128.0 * k / 2.0), (620.0, 128.0), k, q.rad(K::PopR), b, src, |s, q, r| {
             let ui = &mut s.ui;
             let (up, low) = (r.y + 38.0, r.b() - 38.0);
-            // these answer to the mouse, so one can see how they light up
             for i in 0..3u64 {
                 let c = R::mid(r.x + 42.0 + i as f32 * 44.0, up, float::CROSS, float::CROSS);
                 if i == 1 {
@@ -1072,7 +1053,6 @@ impl Set {
     }
 }
 
-// a clip area inside the one that is there, in real pixels
 fn clipped(ui: &Ui, a: R) -> R {
     let q = a.scale_at(ui.scale, 0.0, 0.0);
     match ui.clip {
@@ -1094,7 +1074,6 @@ fn shape_rows(w: f32) -> (usize, usize) {
     (n, SHAPES.len().div_ceil(n))
 }
 
-// font, text size and speed are a matter of taste, a style leaves them alone
 fn keep_words(mut c: Custom, old: &Custom) -> Custom {
     c.n.extend(old.n.iter().filter(|(k, _)| ["text.", "move.", "face.", "coat."].iter().any(|p| k.starts_with(p))).map(|(k, v)| (k.clone(), *v)));
     c.font = old.font.clone();

@@ -1,4 +1,4 @@
-// The calendar: a month, and what you write on its days. When the day comes you hear about it
+// Calendar with reminders
 use crate::{ai::days_since, bar::*, config, geom::*, gfx::*, icons::*, live::{self, DAYS, MONTHS}, notes, panel::*, theme::*, toast::Do, ui::*, widgets::*, work::date_of};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -11,7 +11,7 @@ pub struct Day {
     pub text: String,
     // days since 1970
     pub on: i64,
-    // minute of the day, -1 = the whole day
+    // minute of the day, -1 = all day
     pub min: i32,
     pub yearly: bool,
     // says it the day before too
@@ -31,7 +31,7 @@ impl Default for Day {
 
 static DAYS_: Mutex<Option<Vec<Day>>> = Mutex::new(None);
 const FILE: &str = "calendar.json";
-// days without a time are said at nine
+// all-day ones at nine
 const NINE: i32 = 540;
 
 fn with<T>(f: impl FnOnce(&mut Vec<Day>) -> T) -> T {
@@ -50,7 +50,7 @@ impl Day {
             return d == self.on;
         }
         let ((_, m, n), (y, dm, dn)) = (date_of(self.on), date_of(d));
-        // the 29th of February is the 28th in most years
+        // Feb 29 -> Feb 28
         (m, n.min(month_len(y, m))) == (dm, dn)
     }
     fn next(&self, from: i64) -> Option<i64> {
@@ -103,7 +103,7 @@ fn due_of(v: &mut [Day], (today, min): (i64, i32), unix: i64) -> Option<(u64, St
             return Some((d.id, d.text.clone(), "Once more, as you asked".into()));
         }
         let at = if d.min >= 0 { d.min } else { NINE };
-        // also the ones that were missed while the PC was off
+        // also what was missed
         if let Some(o) = (today - 3..=today).rev().find(|o| d.is_on(*o)) {
             if d.told < o && o >= d.made && (o < today || min >= at) {
                 d.told = o;
@@ -125,7 +125,6 @@ fn due_of(v: &mut [Day], (today, min): (i64, i32), unix: i64) -> Option<(u64, St
     None
 }
 
-// called every now and then by the bar
 pub fn tick() {
     static LAST: Mutex<(i64, i32)> = Mutex::new((0, 0));
     let t = clock();
@@ -149,7 +148,7 @@ pub fn answered(id: u64, d: &Do) {
     }
 }
 
-// "Dinner with Sam at 7pm" -> the text and the minute
+// "Dinner with Sam at 7pm" -> text, minute
 fn read_text(s: &str) -> (String, i32) {
     let s = s.trim();
     let low = s.to_lowercase();
@@ -169,7 +168,6 @@ fn save(id: u64, text: &str, on: i64, yearly: bool, early: bool) {
     with(|v| {
         let old = v.iter().position(|d| d.id == id).map(|i| v.remove(i));
         let n = v.iter().map(|d| d.id).max().unwrap_or(0) + 1;
-        // what is written down on the day itself after its time needs no reminder
         let past = on == today && now >= if min >= 0 { min } else { NINE };
         let made = old.as_ref().map(|o| o.made).unwrap_or(today);
         v.push(Day { id: if old.is_some() { id } else { n }, text, on, min, yearly, early, made, told: if past { today } else { i64::MIN }, ..Default::default() });
@@ -258,7 +256,6 @@ const GRID: f32 = 278.0;
 const ROW: f32 = 38.0;
 
 impl Calendar {
-    // of the chosen day, and when it has none the next ones
     fn shown(&self) -> (Vec<(Day, i64)>, bool) {
         let all = with(|v| v.clone());
         let mut own: Vec<(Day, i64)> = all.iter().filter(|d| d.is_on(self.day)).map(|d| (d.clone(), self.day)).collect();
@@ -381,7 +378,6 @@ impl Panel for Calendar {
             if d.yearly && !next {
                 s = if d.min >= 0 { format!("Yearly, {s}") } else { "Every year".into() };
             }
-            // the cross takes the place of the note
             let a = 1.0 - if next { 0.0 } else { hv };
             let nw = ui.pen.tw(&s, 11.0, 500);
             ui.pen.text(&s, q.r() - 14.0, q.cy(), 11.0, 500, th.dim.a(a), Al::R);

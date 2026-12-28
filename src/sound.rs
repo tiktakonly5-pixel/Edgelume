@@ -1,4 +1,4 @@
-// Volume, where the sound goes, and how loud every app is
+// Volume, outputs and apps
 use crate::{apps, bar::*, geom::*, gfx::*, icons::*, live::*, panel::*, theme::*, ui::*, widgets::*};
 use std::{
     sync::{mpsc::*, Mutex},
@@ -23,7 +23,6 @@ pub struct Out {
 }
 #[derive(Clone, PartialEq)]
 pub struct Voice {
-    // program, or empty for the sounds of Windows itself
     pub exe: String,
     pub name: String,
     pub vol: f32,
@@ -44,7 +43,7 @@ pub static MIXER: Mutex<Option<Mixer>> = Mutex::new(None);
 static TODO: Mutex<Option<Sender<Set>>> = Mutex::new(None);
 static WATCH: Watch = Watch::new();
 
-// not in any header, but every volume tool uses it to pick the output
+// undocumented, but everybody uses it
 #[windows::core::interface("f8679f50-850a-41cf-9c72-430f290290c8")]
 unsafe trait IPolicyConfig: IUnknown {
     fn a(&self) -> HRESULT;
@@ -133,7 +132,7 @@ fn look(todo: &[Set]) -> Result<Mixer> {
                     _ => Ok(()),
                 };
             }
-            // a browser has many sounds at once, it still is one app
+            // many sounds, one app
             if m.apps.iter().any(|a| a.exe == exe) {
                 continue;
             }

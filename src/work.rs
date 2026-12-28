@@ -1,5 +1,4 @@
-// The services people build and earn with: GitHub, Stripe, Supabase and others.
-// They are tiles like the ones in counts.rs, with more lines in their panel. Everything is only read
+// GitHub, Stripe, Supabase and others. Read only
 use crate::{
     ai::{days_since, local, stamp, unix},
     counts::*,
@@ -50,7 +49,7 @@ fn row_to(name: &str, value: impl Into<String>, link: &str) -> Row {
     Row { link: link.into(), ..row(name, value) }
 }
 
-// days since 1970, here and not in Greenwich
+// local days since 1970
 pub fn day_of(t: i64) -> i64 {
     let s = local(t);
     days_since(s.wYear as i64, s.wMonth as i64, s.wDay as i64)
@@ -78,7 +77,6 @@ fn day_in(s: &str) -> Option<i64> {
     let n = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
     Some(days_since(n(0, 4)?, n(5, 7)?, n(8, 10)?))
 }
-// one bar for each of the last days, also for the ones where nothing happened
 fn bars(v: &BTreeMap<i64, f64>, last: i64, n: i64, say: impl Fn(f64) -> String) -> Vec<Bar1> {
     (last - n + 1..=last).map(|d| { let x = v.get(&d).copied().unwrap_or(0.0); Bar1 { name: day_name(d), value: x, shown: say(x) } }).collect()
 }
@@ -95,7 +93,6 @@ const GITHUB_ASK: &str = "query{viewer{login contributionsCollection{contributio
 
 fn github(key: &str) -> Out {
     let v = post("https://api.github.com/graphql", &bearer(key), &json!({ "query": GITHUB_ASK }))?;
-    // the newer kind of token can't see these
     let bell = ask("https://api.github.com/notifications?per_page=50", &bearer(key)).ok().map(|v| list(&v).len());
     github_of(&v["data"], bell)
 }
@@ -107,7 +104,7 @@ fn github_of(v: &Value, bell: Option<usize>) -> Out {
     let all: BTreeMap<i64, f64> = days.iter().copied().collect();
     let last = days.last().map(|d| d.0).unwrap_or(0);
     let today = days.last().map(|d| d.1).unwrap_or(0.0);
-    // today still has time, so it can't end the streak yet
+    // today isn't over yet
     let streak = days.iter().rev().skip((today == 0.0) as usize).take_while(|d| d.1 > 0.0).count();
     let pulls = list(&me["pullRequests"]["nodes"]);
     let state = |p: &Value| p["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str().unwrap_or("").to_string();
@@ -146,7 +143,8 @@ fn github_of(v: &Value, bell: Option<usize>) -> Out {
 
 // ---- Stripe: what came in ----
 
-// these have no cents, and these have a thousand of them
+// no cents
+// thousandths
 fn whole(cur: &str) -> f64 {
     match cur {
         "bif" | "clp" | "djf" | "gnf" | "jpy" | "kmf" | "krw" | "mga" | "pyg" | "rwf" | "vnd" | "vuv" | "xaf" | "xof" | "xpf" => 1.0,
@@ -164,7 +162,6 @@ fn stripe(key: &str) -> Out {
     let today = day_of(unix());
     let get = |p: &str| ask(&format!("https://api.stripe.com/v1/{p}"), &bearer(key));
     let (mut all, mut after, mut cut) = (vec![], String::new(), true);
-    // a day more, because days begin somewhere else in Greenwich
     let from = (today - 31) * 86400;
     for _ in 0..20 {
         let v = get(&format!("balance_transactions?limit=100&created%5Bgte%5D={from}{after}"))?;
@@ -191,7 +188,6 @@ fn stripe_of(all: &[Value], balance: Option<&Value>, today: i64, day: impl Fn(i6
         *cur.entry(v["currency"].as_str().unwrap_or("usd").into()).or_default() += 1;
     }
     let money = |b: &Value| list(b).first().and_then(|b| Some((num(&b["amount"]).ok()?, b["currency"].as_str()?.to_string())));
-    // the one with the most payments is shown
     let main = cur.iter().max_by_key(|c| c.1).map(|c| c.0.clone()).or(balance.and_then(|b| money(&b["available"])).map(|m| m.1)).unwrap_or("usd".into());
     let (mut days, mut back, mut n) = (BTreeMap::new(), 0.0, 0);
     for v in all.iter().filter(|v| v["currency"] == main.as_str()) {
@@ -277,7 +273,6 @@ fn supabase_of(p: &Value, db: Option<&Value>, parts: Option<&Value>, today: i64)
     let bad = !ill.is_empty() || state != "Healthy";
     let mut c = Count { name: text(&p["name"]), link: page.clone(), rows: vec![Row { bad, ..row("Health", health) }], mark: if bad { "ill" } else { "fine" }.into(), ..Default::default() };
     c.say = if bad { format!("{} has a problem", c.name) } else { format!("{} is healthy again", c.name) };
-    // the answer is a list with one line
     let Some(d) = db.map(|v| v.get(0).unwrap_or(v)).filter(|d| num(&d["users"]).is_ok()) else {
         c.text = state.into();
         c.line = c.name.clone();
@@ -304,7 +299,7 @@ fn bytes(v: f64) -> String {
 
 fn console(name: &str, key: &str) -> Out {
     let pass = google(key)?;
-    // Google counts in the time of California, and today is never complete
+    // Google uses California time
     let today = (unix() - 8 * 3600).div_euclid(86400);
     let mut last = 404;
     for site in [format!("sc-domain:{name}"), format!("https://{name}/"), format!("https://www.{name}/")] {
@@ -314,7 +309,6 @@ fn console(name: &str, key: &str) -> Out {
                 let top = get(json!({ "startDate": iso(today - 27), "endDate": iso(today), "dimensions": ["query"], "dataState": "all", "rowLimit": 3 })).unwrap_or(Value::Null);
                 return Ok(console_of(&v, &top, name, &site));
             }
-            // not this one, or nobody let us in
             Err(e @ (400 | 403 | 404)) => last = e,
             Err(e) => return Err(e),
         }
@@ -323,7 +317,6 @@ fn console(name: &str, key: &str) -> Out {
 }
 fn console_of(v: &Value, top: &Value, name: &str, site: &str) -> Count {
     let all: Vec<(i64, f64, f64, f64)> = list(&v["rows"]).iter().filter_map(|r| Some((day_in(r["keys"][0].as_str()?)?, num(&r["clicks"]).ok()?, num(&r["impressions"]).ok()?, num(&r["position"]).ok()?))).collect();
-    // the newest day there is a number for
     let last = all.last().map(|a| a.0).unwrap_or((unix() - 8 * 3600).div_euclid(86400));
     let clicks: BTreeMap<i64, f64> = all.iter().map(|a| (a.0, a.1)).collect();
     let seen: BTreeMap<i64, f64> = all.iter().map(|a| (a.0, a.2)).collect();
@@ -356,7 +349,7 @@ fn console_of(v: &Value, top: &Value, name: &str, site: &str) -> Count {
     }
 }
 
-// the key is the file Google makes for a service account. With it we sign who we are, and get a pass for an hour
+// Google service account: sign, then get a token for an hour
 fn google(key: &str) -> std::result::Result<String, u32> {
     static PASS: Mutex<Option<(String, String, Instant)>> = Mutex::new(None);
     if let Some(p) = PASS.lock().unwrap().as_ref().filter(|p| p.0 == key && p.2.elapsed().as_secs() < 3000) {
@@ -405,7 +398,7 @@ fn sign(pem: &str, data: &[u8]) -> Option<Vec<u8>> {
     unsafe fn open(what: PCSTR, d: &[u8]) -> Option<Vec<u8>> {
         let (mut p, mut n) = (std::ptr::null_mut::<u8>(), 0u32);
         CryptDecodeObjectEx(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, what, d, CRYPT_DECODE_ALLOC_FLAG, None, Some(&mut p as *mut _ as _), &mut n).ok()?;
-        // the lists inside point into the same piece of memory, so only whole blobs are copied here
+        // only copy whole blobs
         let v = if what.0 == PKCS_PRIVATE_KEY_INFO.0 {
             let i = &*(p as *const CRYPT_PRIVATE_KEY_INFO);
             std::slice::from_raw_parts(i.PrivateKey.pbData, i.PrivateKey.cbData as usize).to_vec()
@@ -537,7 +530,6 @@ fn leetcode_of(v: &Value, today: i64) -> Out {
     let (mine, all) = (&me["submitStatsGlobal"]["acSubmissionNum"], &v["allQuestionsCount"]);
     let cal: BTreeMap<String, f64> = me["userCalendar"]["submissionCalendar"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
     let days: BTreeMap<i64, f64> = cal.iter().filter_map(|c| Some((c.0.parse::<i64>().ok()?.div_euclid(86400), *c.1))).collect();
-    // the number they send is the best one of the year, this is the one that still runs
     let from = if days.contains_key(&today) { today } else { today - 1 };
     let streak = (0..).take_while(|i| days.contains_key(&(from - i))).count();
     let day = &v["activeDailyCodingChallengeQuestion"];
@@ -599,7 +591,7 @@ fn site(url: &str) -> Out {
         std::thread::sleep(Duration::from_secs(3));
         r = go();
     }
-    // Windows asks this page too when it wants to know if there is a connection
+    // Windows checks this page too
     if r.0 == 0 && load("http://www.msftconnecttest.com/connecttest.txt", "", None).is_err() {
         return Err(0);
     }
@@ -719,14 +711,14 @@ mod tests {
         assert_eq!(un64("+/8="), b"\xfb\xff");
         assert!(sign("nothing", b"a").is_none() && sign("-----A-----MIIB-----B-----", b"a").is_none());
     }
-    // makes a signature another program can check: EDGELUME_PEM=key.pem EDGELUME_OUT=sig cargo test signs -- --ignored
+    // EDGELUME_PEM=key.pem EDGELUME_OUT=sig cargo test signs -- --ignored
     #[test]
     #[ignore]
     fn signs() {
         let pem = std::fs::read_to_string(std::env::var("EDGELUME_PEM").unwrap()).unwrap();
         std::fs::write(std::env::var("EDGELUME_OUT").unwrap(), sign(&pem, b"hello").unwrap()).unwrap();
     }
-    // asks the ones that need no key: cargo test open_work -- --ignored --nocapture
+    // cargo test open_work -- --ignored --nocapture
     #[test]
     #[ignore]
     fn open_work() {
@@ -734,7 +726,6 @@ mod tests {
             let c = read(t);
             println!("{t}: {:?} {} {} | {} | {} | {:?}", c.mood, c.shown(), c.unit, c.line, c.note, c.rows.iter().map(|r| format!("{}={}", r.name, r.value)).collect::<Vec<_>>());
         }
-        // a wrong key must be told apart from everything else
         for (id, n) in [("ghme", ""), ("stripe", ""), ("supabase", "a"), ("resend", ""), ("vercel", "a"), ("searchconsole", "a.b")] {
             println!("{id} with a wrong key: {:?}", ask_one(id, n, "wrong").err());
         }

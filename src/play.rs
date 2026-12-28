@@ -1,4 +1,4 @@
-// Only in debug builds: plays a script on a bar that is drawn in memory and saves pictures of it.
+// Debug only: plays a script and saves pictures
 use crate::{cal, habits, screen, ai, apps, bar::*, blue, clips, config::*, custom::*, faces, geom::*, gfx::*, grab, live, notes, settings, shelf, sound, start, theme, tools, warp, widgets::*, wifi};
 use std::{
     path::Path,
@@ -9,7 +9,7 @@ use windows::{
     Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*},
 };
 
-// "set bar.r 30", "all bar.r 30" for four corners, "hue bar ff0000", "font Arial", "style 3", "plain"
+// "set bar.r 30", "all bar.r 30", "hue bar ff0000", "font Arial", "style 3"
 fn tune(c: &mut Custom, cmd: &str, a: &[&str]) -> bool {
     let v = a.get(1).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
     let k = KNOBS.iter().position(|k| Some(&k.key) == a.first());
@@ -23,7 +23,7 @@ fn tune(c: &mut Custom, cmd: &str, a: &[&str]) -> bool {
         ("seed", _) => *c = surprise(a[0].parse().unwrap()),
         ("corners", _) => corners(a[0].parse().unwrap()).into_iter().for_each(|(k, v)| c.set(k, v)),
         ("plain", _) => *c = Custom::default(),
-        // "face clock Flip", "coat clock Night", "kit 3"; names with _ instead of a space
+        // "face clock Flip", "coat clock Night", "kit 3"
         ("face", _) => {
             let i = faces::slot(a[0]).unwrap();
             c.set_face(i, faces::FACES[i].1.iter().position(|n| n.replace(' ', "_") == a[1]).expect("no such face"));
@@ -36,7 +36,6 @@ fn tune(c: &mut Custom, cmd: &str, a: &[&str]) -> bool {
     true
 }
 
-// pulls a slider from one end to the other and back, and says how long the frames took
 fn sweep(from: f32, to: f32, mut f: impl FnMut(f32)) -> String {
     let mut t: Vec<f32> = (0..160)
         .map(|i| {
@@ -103,7 +102,6 @@ pub fn run(script: &str, out: &str) -> Result<()> {
     let mut sh = Shared::new(g.clone(), cfg);
     sh.quiet = true;
     sh.lang = "EN".into();
-    // "mon" = where a screen would be, so a real bar can sit above the one that is in use
     let v: Vec<i32> = text.lines().find_map(|l| l.strip_prefix("mon ")).unwrap_or("0 0 2560 1440").split_whitespace().filter_map(|v| v.parse().ok()).collect();
     let mon = RECT { left: v[0], top: v[1], right: v[2], bottom: v[3] };
     let mut b = Bar::new(&sh, mon, unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) })?;
@@ -147,7 +145,6 @@ pub fn run(script: &str, out: &str) -> Result<()> {
         let mut w = line.split_whitespace();
         let Some(cmd) = w.next() else { continue };
         let a: Vec<&str> = w.collect();
-        // paints only what moves, like the real one
         if cmd == "lazy" {
             lazy.set(a[0] == "1");
             continue;
@@ -170,11 +167,9 @@ pub fn run(script: &str, out: &str) -> Result<()> {
             crate::dry(&format!("bar {} {t}", a[0]));
             continue;
         }
-        // the mouse and the keys make the real one paint too
         b.dirty |= !matches!(cmd, "wait" | "shot");
         match cmd {
             "wait" => go(&mut b, &mut sh, n(0) as u64),
-            // mouse: middle of a tile, a spot in the open panel, or a spot on the surface
             "tile" => {
                 let r = b.tiles.iter().find(|t| t.key.starts_with(a[0]) || t.key.starts_with("app:") && t.key.contains(a[0])).map(|t| t.r).unwrap_or_default();
                 b.ui.moved((r.cx() + n(1)) * k, (r.cy() + n(2)) * k);
@@ -215,7 +210,6 @@ pub fn run(script: &str, out: &str) -> Result<()> {
                 };
                 b.toggle(&sh, k, a.get(1).unwrap_or(&a[0]));
             }
-            // the script outside takes a picture of the screen now
             "look" => {
                 let _ = std::fs::write(out.join(format!("{}.now", a[0])), format!("{} {}", b.ui.mouse.0, b.ui.mouse.1));
                 go(&mut b, &mut sh, 500);
@@ -227,7 +221,6 @@ pub fn run(script: &str, out: &str) -> Result<()> {
             "cam" => live::put(|l| l.cam = a.iter().map(|s| s.to_string()).collect()),
             "micoff" => live::put(|l| l.mic_off = Some(true)),
             "awake" => live::put(|l| l.awake = true),
-            // files are dragged over a tile or a spot on the surface, dropped, or taken away again
             "carry" | "drop" => {
                 let r = b.tiles.iter().find(|t| t.key.starts_with(a[0])).map(|t| (t.r.cx(), t.r.cy())).unwrap_or((n(0), n(1)));
                 let mut p = POINT { x: (r.0 * k) as i32, y: (r.1 * k) as i32 };
@@ -235,7 +228,7 @@ pub fn run(script: &str, out: &str) -> Result<()> {
                 shelf::fake(Some(shelf::Over { hwnd: b.input.0 as isize, at: (p.x, p.y), files: vec!["C:\\Windows\\write.exe".into()], dropped: cmd == "drop" }));
             }
             "carryoff" => shelf::fake(None),
-            // "badge brave 3": red numbers, 0 is a dot
+            // "badge brave 3", 0 = dot
             "badge" => {
                 if let Some(t) = b.tiles.iter().find(|t| t.key.starts_with("app:") && t.key.contains(a[0])) {
                     sh.badges.now.insert(t.key[4..].into(), n(1) as u32);
@@ -279,7 +272,7 @@ pub fn run(script: &str, out: &str) -> Result<()> {
             "side" => sh.cfg.side = n(0) as u8,
             "live" => live::start(crate::window(w!("EdgelumeHost"), WS_EX_TOOLWINDOW, RECT::default()), &sh.cfg),
             "timer" => sh.cw.timer_go(),
-            // "sky 61 1 -12 1": weather code, day or night, degrees, the sun is low
+            // "sky 61 1 -12 1": code, day, degrees, low sun
             "sky" => live::put(|l| {
                 if let Some(w) = &mut l.weather {
                     (w.code, w.day, w.temp) = (n(0) as u32, n(1) > 0.5, n(2));
@@ -306,7 +299,7 @@ pub fn run(script: &str, out: &str) -> Result<()> {
     Ok(())
 }
 
-// "note some.xml" shows a notification as a program would send it
+// "note some.xml"
 fn cards(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
     use crate::toast;
     apps::start();
@@ -333,7 +326,7 @@ fn cards(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
             continue;
         }
         match cmd {
-            // "own day:1 1 Title|text|button|button": one of our own
+            // "own day:1 1 Title|text|button"
             "own" => {
                 let l = a[2..].join(" ");
                 let v: Vec<&str> = l.split('|').collect();
@@ -351,7 +344,6 @@ fn cards(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
             }
             "gone" => toast::put(None, None),
             "wait" => go(&mut b, &mut sh, n(0) as u64),
-            // counted from the left upper corner of the card
             "at" => b.f.ui.moved(36.0 + n(0), 36.0 + n(1)),
             "low" => b.f.ui.moved(36.0 + n(0), b.f.surf.h as f32 - 36.0 - n(1)),
             "leave" => b.f.ui.left(),
@@ -378,7 +370,7 @@ fn cards(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
     Ok(())
 }
 
-// "switch 12" shows the window switcher with that many made-up windows
+// "switch 12" = 12 fake windows
 fn list(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
     apps::start();
     let mut sh = Shared::new(g, Config { imported: true, pins: apps::windows_pins(), ..Default::default() });
@@ -427,7 +419,7 @@ fn list(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
     Ok(())
 }
 
-// "grab text picture.png", then what the mouse does
+// "grab text picture.png"
 fn pick(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
     let first = text.lines().next().unwrap_or("");
     let mut w = first.splitn(3, ' ').skip(1);
@@ -526,7 +518,7 @@ fn stage(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
     Ok(())
 }
 
-// n = window, kind, 1 for a click on the minimize button instead of the bar
+// window, kind, 1 = minimize button
 fn flight(n: &[i32], out: &str, say: &dyn Fn(String)) {
     use windows::Win32::{Graphics::Gdi::*, UI::WindowsAndMessaging::*};
     let h = windows::Win32::Foundation::HWND(n[0] as isize as _);
@@ -557,7 +549,6 @@ fn flight(n: &[i32], out: &str, say: &dyn Fn(String)) {
     };
     for (leg, away) in [("a", true), ("b", false)] {
         if away && n[2] == 3 {
-            // a tap: the mouse was on the button for a moment, then it is gone at once
             crate::fly::pretend_hover(n[0] as isize);
             let t = std::time::Instant::now();
             while t.elapsed().as_millis() < 450 {
@@ -574,7 +565,6 @@ fn flight(n: &[i32], out: &str, say: &dyn Fn(String)) {
                 let _ = PostMessageW(Some(h), WM_SYSCOMMAND, windows::Win32::Foundation::WPARAM(SC_MINIMIZE as usize), Default::default());
             }
         } else if away && n[2] == 2 {
-            // the script outside tells that the button is down
             let mut t = std::time::Instant::now();
             while t.elapsed().as_millis() < if fly.on() { 120 } else { 2000 } {
                 let was = fly.on();
@@ -618,7 +608,6 @@ fn flight(n: &[i32], out: &str, say: &dyn Fn(String)) {
             }
             (seen, frames) = (fly.on(), frames + fly.on() as u32);
             let ms = start.elapsed().as_millis() as i32;
-            // 2 = it is called back half way
             if away && n.get(3) == Some(&2) && ms > 450 && next < 9000 {
                 next = 9000;
                 apps::activate(h.0 as isize);
@@ -640,7 +629,7 @@ fn flight(n: &[i32], out: &str, say: &dyn Fn(String)) {
     fly.close();
 }
 
-// the window animations step by step. One line: kind, bend, x y w h of the window, x y of the icon
+// kind, bend, window x y w h, icon x y
 fn warps(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
     let mut s = Surface::new(&g, Default::default(), 1500, 900)?;
     let _ = s.resize(1500, 900);
@@ -662,7 +651,6 @@ fn warps(g: std::rc::Rc<Gfx>, text: &str, out: &Path) -> Result<()> {
     Ok(())
 }
 
-// parts that need the real screen, one at a time. What happened goes into a file
 pub fn attempt(what: &str, out: &str) {
     use std::io::Write;
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -686,11 +674,9 @@ pub fn attempt(what: &str, out: &str) {
             grab::Got::Shot(p) => format!("picture {}x{}", p.w, p.h),
         });
     }
-    // a real window of another program goes into a spot on the screen and comes back. Pictures of the screen show how
     if kind == "fly" {
         return flight(&n, out, &say);
     }
-    // sends a silent notification and writes down what comes back from it
     if kind == "fire" {
         use windows::{core::Interface, Data::Xml::Dom::XmlDocument, Foundation::{IPropertyValue, TypedEventHandler}, UI::Notifications::*};
         let x = XmlDocument::new().unwrap();
@@ -724,7 +710,6 @@ pub fn attempt(what: &str, out: &str) {
         let s = log.lock().unwrap().clone();
         return say(format!("{:.1} s: {}", from.elapsed().as_secs_f32(), if s.is_empty() { "nothing came back".into() } else { s }));
     }
-    // the real windows of this PC in the switcher, for some seconds
     if kind == "switch" {
         apps::start();
         apps::scan();
@@ -754,7 +739,6 @@ pub fn attempt(what: &str, out: &str) {
         s.f.close();
         return say(format!("frames {frames}, slowest {slow:.1} ms"));
     }
-    // panels of glass in all kinds of corners: x y seconds. The last one keeps growing and shrinking
     if kind == "glass" {
         use crate::{geom::*, gfx::CORNER};
         let mut sh = Shared::new(Gfx::new().unwrap(), Config { imported: true, ..Default::default() });
@@ -791,7 +775,6 @@ pub fn attempt(what: &str, out: &str) {
         all.iter_mut().for_each(|f| f.close());
         return say("done".into());
     }
-    // a small window to drag files out of, or to drop them on
     let r = RECT { left: n[0], top: n[1], right: n[0] + 120, bottom: n[1] + 120 };
     let h = crate::window(w!("EdgelumeTry"), WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, r);
     unsafe {

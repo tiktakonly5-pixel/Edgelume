@@ -1,10 +1,9 @@
-// What widgets look like. A face is how one is laid out, a coat is the colours of its tile.
-// Both are kept with the rest of the custom look, as "face.clock" and "coat.clock".
-// "see.clock" is how see-through its background is, in percent
+// Widget faces and tile colours.
+// Saved as "face.clock", "coat.clock", "see.clock"
 use crate::{config::Config, counts, custom::*, geom::*, gfx::*, icons::*, live::*, theme::*, ui::*, widgets::*, *};
 use std::{cell::Cell, time::Instant};
 
-// Saved by number, so new ones go to the end. The first is the usual one
+// saved by number, add new ones at the end
 pub const FACES: &[(&str, &[&str])] = &[
     ("clock", &["Classic", "Big", "Stacked", "Analog", "Watch", "Flip", "Digital", "Dots", "Words", "Rings", "Day", "Thin", "Calendar"]),
     ("weather", &["Classic", "Colour", "Sky", "Big", "Hours", "Details", "Range", "City", "Icon"]),
@@ -53,7 +52,7 @@ pub struct Coat {
 const fn coat(name: &'static str, top: u32, low: u32, ink: u32, accent: u32) -> Coat {
     Coat { name, top, low, ink, accent }
 }
-// also saved by number. The first three are made from the theme
+// saved by number, first three follow the theme
 pub const COATS: &[Coat] = &[
     coat("As the theme", 0, 0, 0, 0),
     coat("Clear", 0, 0, 0, 0),
@@ -85,7 +84,6 @@ pub fn slot(w: &str) -> Option<usize> {
     let w = if w.starts_with("num:") { "num" } else if w.starts_with("ai:") { "ai" } else { w };
     FACES.iter().position(|f| f.0 == w)
 }
-// something that can stand in the settings, and that this version has
 pub fn knows(key: &str, v: f32) -> bool {
     if let Some(w) = key.strip_prefix("see.") {
         return slot(w).is_some();
@@ -149,13 +147,12 @@ impl Theme {
     pub fn face(&self, w: &str) -> &'static str {
         slot(w).map(|i| FACES[i].1[self.faces[i] as usize]).unwrap_or("Classic")
     }
-    // the theme inside the tile of this widget
     pub fn worn(&self, w: &str) -> Theme {
         let Some(i) = slot(w) else { return *self };
         let mut t = self.dressed(i);
         if self.sees[i] > 0 {
             t.solid = 1.0 - self.sees[i] as f32 / 100.0;
-            // dark letters of a light tile are lost once the dark bar shows through
+            // dark text gets lost on a dark bar
             let bar = C::hex(if self.light { 0xe4e4e6 } else { 0x1c1c1e });
             let tile = t.tile.0.mix(t.tile.1, 0.5);
             let seen = bar.mix(C(tile.0, tile.1, tile.2, 1.0), t.solid * tile.3);
@@ -205,7 +202,6 @@ impl Theme {
 pub struct Kit {
     pub name: &'static str,
     pub note: &'static str,
-    // coat of every widget that has none in the list
     all: &'static str,
     faces: &'static [(&'static str, &'static str)],
     coats: &'static [(&'static str, &'static str)],
@@ -309,7 +305,7 @@ impl Kit {
 
 // ---- how wide they are ----
 
-// nothing for the usual face, widgets.rs has that one
+// none = the normal face
 pub fn width(w: &str, face: &str, l: &Live, cfg: &Config) -> Option<f32> {
     if slot(w).is_none_or(|i| FACES[i].1[0] == face) {
         return None;
@@ -392,7 +388,6 @@ pub fn width(w: &str, face: &str, l: &Live, cfg: &Config) -> Option<f32> {
 
 // ---- small helpers ----
 
-// a colour that stands out: the accent, or red when that is only black or white
 fn hot(th: &Theme) -> C {
     let (_, s, _) = to_hsv(th.accent);
     if s > 0.18 { th.accent } else { C::hex(if th.light { 0xd63a3a } else { 0xff5e52 }) }
@@ -407,11 +402,10 @@ fn behind(ui: &mut Ui, th: &Theme, f: impl FnOnce(&mut Ui)) {
     f(ui);
     ui.pen.alpha = was;
 }
-// white letters on a picture, until a light bar shows through it
+// white text on a picture
 fn on_picture(th: &Theme) -> C {
     if th.light && th.solid < 0.6 { th.text } else { C::w(1.0) }
 }
-// another background for the whole tile, with the light of the mouse on top
 fn back(ui: &mut Ui, th: &Theme, id: u64, r: R, top: C, low: C) {
     let (q, rad) = around(th, r);
     let q = if th.bevel { q.grow(-1.5) } else { q };
@@ -431,7 +425,7 @@ fn blob(p: &Pen, th: &Theme, x: f32, y: f32, r: f32, c: C) {
 }
 
 const SEGS: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
-// digits like on an alarm clock, h tall. Returns how wide they are
+// alarm clock digits, returns the width
 fn led(p: &Pen, s: &str, x: f32, cy: f32, h: f32, c: C) -> f32 {
     let (w, t) = (h * 0.52, (h * 0.125).max(1.8));
     let (y0, y1) = (cy - h / 2.0 + t / 2.0, cy + h / 2.0 - t / 2.0);
@@ -454,7 +448,6 @@ fn led(p: &Pen, s: &str, x: f32, cy: f32, h: f32, c: C) -> f32 {
         let (l, r, e) = (x0 + t / 2.0, x0 + w - t / 2.0, t * 0.66);
         for (n, (a, b)) in [((l + e, y0), (r - e, y0)), ((r, y0 + e), (r, cy - e)), ((r, cy + e), (r, y1 - e)), ((l + e, y1), (r - e, y1)), ((l, cy + e), (l, y1 - e)), ((l, y0 + e), (l, cy - e)), ((l + e, cy), (r - e, cy))].into_iter().enumerate() {
             let (a, b) = (at(a.0, a.1), at(b.0, b.1));
-            // the ones without light can still be seen a little
             p.line_sharp(a.0, a.1, b.0, b.1, t, if on >> n & 1 == 1 { c } else { c.a(0.09) });
         }
         x0 += w;
@@ -500,7 +493,7 @@ fn dots(ui: &mut Ui, id: u64, s: &str, mut x: f32, cy: f32, step: f32, c: C) {
     }
 }
 
-// a card that turns over when its text changes
+// flips when the text changes
 fn flip(ui: &mut Ui, id: u64, q: R, s: &str, size: f32) {
     let (old, t) = ui.since(id, s, Feel(3.2, 1.0));
     let (up, low) = (R { h: q.h / 2.0, ..q }, R { y: q.cy(), h: q.h / 2.0, ..q });
@@ -527,7 +520,7 @@ fn flip(ui: &mut Ui, id: u64, q: R, s: &str, size: f32) {
     ui.pen.fill(R::new(q.x, q.cy() - gap / 2.0, q.w, gap), 0.0, C::k(0.75));
 }
 
-// all parts of a turn: 0 is up, 0.25 to the right
+// 0 = up, 0.25 = right
 fn dial(p: &Pen, th: &Theme, x: f32, y: f32, rad: f32, h: f32, m: f32, s: Option<f32>) {
     p.dot(x, y, rad, th.text.a(0.10));
     p.circle(x, y, rad - 0.7, 1.4, th.text.a(0.42));
@@ -579,7 +572,7 @@ pub fn sky_colour(p: &mut Pen, light: bool, code: u32, day: bool, cx: f32, cy: f
     p.icon_w(under, cx, cy + up, s * 0.9, 2.0, ink);
 }
 
-// how the sky looks now: upper and lower colour
+// upper and lower colour
 fn heaven(code: u32, day: bool) -> (u32, u32) {
     match (code, day) {
         (0..=1, true) => (0x2669b4, 0x3f86cc),
@@ -601,7 +594,6 @@ fn paint_sky(ui: &mut Ui, th: &Theme, id: u64, r: R, v: &Weather) {
 fn sky_behind(ui: &mut Ui, th: &Theme, id: u64, r: R, v: &Weather) {
     let (up, low) = heaven(v.code, v.day);
     let (q, rad) = around(th, r);
-    // two layers would let less through than one
     if th.solid > 0.99 {
         back(ui, th, id, r, C::hex(up), C::hex(low));
     }
@@ -619,7 +611,7 @@ fn sky_behind(ui: &mut Ui, th: &Theme, id: u64, r: R, v: &Weather) {
     frame(ui, th, r, C::w(0.13));
 }
 
-// blue for cold, orange for hot, in degrees Celsius
+// blue = cold, orange = hot
 fn heat(t: f32) -> C {
     let v = [(-15.0, 0x5a9dff), (0.0, 0x79c7ff), (10.0, 0x7fd6a0), (20.0, 0xffd166), (30.0, 0xff8a4c), (40.0, 0xf2503f)];
     let i = v.iter().rposition(|p| p.0 <= t).unwrap_or(0).min(v.len() - 2);
@@ -634,7 +626,6 @@ fn loads(l: &Live) -> [(&'static str, &'static str, f32); 4] {
 
 // ---- drawing ----
 
-// widgets that draw all of their faces themselves
 pub fn own(ui: &mut Ui, cx: &mut Ctx, w: &str, id: u64, r: R) -> bool {
     let face = cx.th.face(w);
     match w {
@@ -648,7 +639,7 @@ pub fn own(ui: &mut Ui, cx: &mut Ctx, w: &str, id: u64, r: R) -> bool {
     true
 }
 
-// false = this widget looks as usual, draw that instead
+// false = use the normal face
 pub fn draw(ui: &mut Ui, cx: &mut Ctx, w: &str, id: u64, r: R) -> bool {
     let face = cx.th.face(w);
     if width(w, face, cx.l, cx.cfg).is_none() {
@@ -699,7 +690,7 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, w: &str, id: u64, r: R) -> bool {
 }
 
 const ONES: [&str; 12] = ["twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"];
-// "Ten past", "three" for 3:12, the two minutes that are left are shown as dots
+// "Ten past", "three", dots for the rest
 fn spoken(h: u32, m: u32) -> (&'static str, String) {
     let part = ["", "Five past", "Ten past", "Quarter past", "Twenty past", "Twenty-five past", "Half past", "Twenty-five to", "Twenty to", "Quarter to", "Ten to", "Five to"][m as usize / 5];
     let hour = ONES[(h + (m >= 35) as u32) as usize % 12];
@@ -720,7 +711,6 @@ fn clock(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
     let hour = turn((h % 12) as f32 + m as f32 / 60.0, 12.0);
     let min = turn(m as f32, 60.0);
     let sec = cfg.seconds.then_some(s as f32 / 60.0);
-    // the time with AM or PM behind it, both on one line
     let line = |ui: &mut Ui, x: f32, y: f32, size: f32, weight: u16| {
         let n = ui.roll(sub(id, 50), &time, x, y, size, weight, th.text);
         if !cfg.h24 {
@@ -732,10 +722,9 @@ fn clock(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
         "Big" => {
             let cell = ui.pen.tw("0", 30.0, 600);
             let n = cell * (time.len() - 1) as f32 + ui.pen.tw(":", 30.0, 600);
-            // seconds and AM or PM share one middle line
             let small = ui.pen.tw("00", 11.5, 600) * cfg.seconds as u32 as f32;
             let small = small.max(if cfg.h24 { 0.0 } else { ui.pen.tw("PM", 10.5, 700) });
-            // a 1 or a 7 is slim, without this the time looks pushed to the right
+            // 1 and 7 are narrow
             let first = &time[..1];
             let front = (cell - ui.pen.tw(first, 30.0, 600)) / 2.0 + ui.pen.blank(first, 30.0, 600).0;
             let back = ui.pen.blank("0", 30.0, 600).1;
@@ -743,7 +732,6 @@ fn clock(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
             let x = r.cx() - all / 2.0 - front;
             ui.roll(sub(id, 50), &time, x, r.cy(), 30.0, 600, th.text);
             let x = x + n - back + 5.0 + small / 2.0;
-            // both sit beside the digits, one alone stays at the lower end
             if cfg.seconds {
                 let y = if cfg.h24 { r.cy() + 7.0 } else { r.cy() - 7.0 };
                 let w = ui.pen.tw("0", 11.5, 600) * 2.0;
@@ -825,7 +813,6 @@ fn clock(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
             ui.pen.text(&format!("{day} {}", t.wDay), r.r() - 13.0, a + 1.0, 11.0, 500, th.dim, Al::R);
             let q = R::new(r.x + 13.0, b + 1.0, r.w - 26.0, 5.0);
             let f = (h as f32 + m as f32 / 60.0) / 24.0;
-            // the light part of the day in the middle
             ui.pen.fill(q, round(th, 2.5), th.track);
             ui.pen.fill(R::new(q.x + q.w * 0.25, q.y, q.w * 0.54, q.h), round(th, 2.5), th.text.a(0.26));
             let x = q.x + q.w * f;
@@ -877,7 +864,6 @@ fn weather(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
         }
         "Sky" => {
             paint_sky(ui, th, id, r, v);
-            // with a soft shadow, so clouds never get in their way
             let ink = on_picture(th);
             let deep = if ink == C::w(1.0) { 1.0 } else { 0.0 };
             for (d, c) in [(1.5, C::k(0.16 * deep)), (0.75, C::k(0.34 * deep)), (0.0, ink)] {
@@ -972,7 +958,6 @@ fn media(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
     match face {
         "Cover" => {
             if cx.cfg.beat && playing {
-                // softer, the names stand in front of it
                 let was = ui.pen.alpha;
                 ui.pen.alpha *= 0.55;
                 beat::draw(ui, th, r, l.demo);
@@ -1000,7 +985,6 @@ fn media(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
             for k in [17.0, 14.8, 12.6] {
                 ui.pen.circle(x, y, k, 0.8, C::w(0.10));
             }
-            // light on the grooves, it turns with the record so one can see it move
             for t in [0.06, 0.56] {
                 ui.pen.arc_part(x, y, 14.8, 7.0, t, t + 0.09, true, C::w(0.10));
             }
@@ -1040,7 +1024,6 @@ fn media(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
                     ui.pen.cover(art, q);
                     ui.pen.unclip_round();
                 }
-                // dark enough to read white letters on any cover
                 ui.pen.fill2(q, rad, C::k(0.42), C::k(0.66));
                 let h = ui.hover(id);
                 ui.pen.fill(q, rad, C::w(0.06 * h));
@@ -1077,7 +1060,7 @@ fn media(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
         }
     }
 }
-// the cover, or a note on a plate when there is none
+// cover or a note
 fn picture(ui: &mut Ui, th: &Theme, q: R, art: Option<&std::sync::Arc<wallpaper::Rgba>>, rad: f32) {
     match art {
         Some(a) => {
@@ -1435,7 +1418,6 @@ fn run(ui: &mut Ui, cx: &mut Ctx, w: &str, face: &str, id: u64, r: R) {
     };
     let s = secs.ceil() as u32;
     let time = if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) };
-    // it moves on once a second, this makes that smooth
     let f = ui.go(sub(id, 1), part.clamp(0.0, 1.0), SOFT).clamp(0.0, 1.0);
     let sign = if on { PAUSE } else { PLAY };
     let extra = match w {
@@ -1547,7 +1529,6 @@ fn start(ui: &mut Ui, cx: &mut Ctx, face: &str, id: u64, r: R) {
     }
 }
 
-// glass and word together stand in the middle
 pub fn looking(ui: &mut Ui, r: R, s: &str, size: f32, weight: u16, glass: C, ink: C) {
     let (icon, gap) = (12.0, 8.0);
     let (a, b) = ui.pen.blank(s, size, weight);
@@ -1625,7 +1606,6 @@ fn lang(ui: &mut Ui, cx: &mut Ctx, face: &str, r: R) {
         ui.pen.text(cx.lang, q.cx(), q.cy(), 13.0, 700, th.on_accent, Al::M);
         return;
     }
-    // a key of the keyboard, seen from above
     ui.pen.fill(q.shift(0.0, 2.6), rad, th.text.a(0.30));
     ui.pen.fill2(q, rad, th.text.mix(th.pop, 0.06).a(1.0), th.text.mix(th.pop, 0.16).a(1.0));
     ui.pen.text(cx.lang, q.cx(), q.cy(), 12.5, 700, ink_on(th.text), Al::M);
@@ -1655,7 +1635,6 @@ mod tests {
             for (w, faces) in FACES {
                 let w = if *w == "num" { "num:youtube:a" } else { w };
                 assert!(faces.len() == 1 || slot(w).is_some());
-                // the first one is drawn by widgets.rs, all others are here
                 for (i, f) in faces.iter().enumerate() {
                     assert_eq!(width(w, f, &l, &cfg).is_none(), i == 0, "{w} {f}");
                 }
@@ -1716,14 +1695,12 @@ mod tests {
         assert!((clock.tile.0 .3 - 0.6).abs() < 0.01 && (clock.solid - 0.6).abs() < 0.01);
         assert_eq!((t.worn("weather").tile.0 .3, t.worn("weather").tile_edge.3), (0.0, 0.0));
         assert_eq!(t.worn("media").tile, plain.worn("media").tile);
-        // paper has dark letters, nobody could read them on the dark bar
         let mut c = Custom::default();
         c.set_coat(0, 3);
         let dark = dress(find("liquid"), &c).worn("clock").text;
         c.set_see(0, 100);
         let t = dress(find("liquid"), &c);
         assert!(t.worn("clock").text == t.text && dark != t.text);
-        // a ready set is about faces and colours, this stays
         KITS[1].put_on(&mut c);
         assert_eq!(c.see(0), 100);
         c.set_see(0, 0);

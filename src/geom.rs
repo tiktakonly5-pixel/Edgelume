@@ -64,7 +64,7 @@ impl R {
     }
 }
 
-// how round the corners of a box are: left upper, right upper, right lower, left lower
+// corners: LU, RU, RL, LL
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rad(pub [f32; 4]);
 
@@ -87,7 +87,6 @@ impl Rad {
     pub fn times(&self, k: f32) -> Rad {
         Rad(self.0.map(|v| v * k))
     }
-    // two corners on one side can't be longer than that side
     pub fn fit(&self, w: f32, h: f32) -> Rad {
         let [a, b, c, d] = self.0.map(|v| v.max(0.0));
         let k = [(a + b, w), (d + c, w), (a + d, h), (b + c, h)].iter().fold(1.0f32, |k, (sum, side)| if *sum > *side { k.min(side / sum) } else { k });
@@ -105,7 +104,7 @@ pub struct Spring {
     pub v: f32,
 }
 
-// speed in Hz, damping 1.0 = no bounce
+// damping 1.0 = no bounce
 #[derive(Clone, Copy)]
 pub struct Feel(pub f32, pub f32);
 pub const SNAP: Feel = Feel(5.2, 1.0);
@@ -115,7 +114,7 @@ pub const POP: Feel = Feel(3.4, 0.72);
 pub const BOUNCE: Feel = Feel(2.6, 0.5);
 
 thread_local! {
-    // how fast everything moves, and how much it swings
+    // speed and swing
     pub static MOVE: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((1.0, 0.0)) };
 }
 

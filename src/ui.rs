@@ -23,7 +23,7 @@ pub struct Ui {
     pub keys: Vec<u16>,
     pub dt: f32,
     pub busy: bool,
-    // draw again soon, but not at full speed
+    // draw again soon
     pub later: bool,
     pub scale: f32,
     pub clip: Option<R>,
@@ -78,7 +78,6 @@ impl Ui {
         self.clip = None;
         self.pen.reset(self.scale);
     }
-    // whole = everything was drawn. Else what wasn't is still there
     pub fn end(&mut self, whole: bool) {
         std::mem::swap(&mut self.hits, &mut self.old);
         if whole {
@@ -99,7 +98,6 @@ impl Ui {
             self.since = (self.hot, Instant::now());
         }
     }
-    // seconds the mouse has been on the same thing
     pub fn rest(&self) -> f32 {
         if self.since.0 == self.hot { self.since.1.elapsed().as_secs_f32() } else { 0.0 }
     }
@@ -150,7 +148,6 @@ impl Ui {
         }
         self.hits.push((q, id));
     }
-    // what can be clicked in something that isn't drawn this time
     pub fn hits_from(&self, n: usize) -> Vec<(R, u64)> {
         self.hits[n..].to_vec()
     }
@@ -172,7 +169,7 @@ impl Ui {
         }
         e.0.x
     }
-    // like go, but starts from `from` the first time
+    // like go, but with a start value
     pub fn go_from(&mut self, id: u64, from: f32, target: f32, feel: Feel) -> f32 {
         self.anim.entry(id).or_insert((Spring::at(from), true));
         self.go(id, target, feel)
@@ -193,7 +190,6 @@ impl Ui {
         false
     }
 
-    // the wheel goes through a list, round and round
     pub fn wheel_to(&mut self, at: &mut usize, n: usize) {
         if self.wheel != 0.0 && n > 0 {
             *at = (*at + if self.wheel < 0.0 { 1 } else { n - 1 }) % n;
@@ -202,7 +198,6 @@ impl Ui {
         }
     }
 
-    // what stood there before s, and how far the change has come, 0 to 1
     pub fn since(&mut self, id: u64, s: &str, feel: Feel) -> (String, f32) {
         let e = self.words.entry(id).or_insert_with(|| (s.into(), s.into()));
         if e.1 != s {
@@ -213,7 +208,7 @@ impl Ui {
         (old, self.go(id, 1.0, feel))
     }
 
-    // digits roll when they change, everything else stays put
+    // rolling digits
     pub fn roll(&mut self, id: u64, s: &str, x: f32, cy: f32, size: f32, weight: u16, c: C) -> f32 {
         let cell = self.pen.tw("0", size, weight);
         let mut at = x;
@@ -229,7 +224,6 @@ impl Ui {
                 self.anim.insert(k, (Spring { x: 0.0, v: 0.0 }, true));
             }
             let (old, new) = *e;
-            // nobody sees the last hundredths of a pixel
             if let Some(a) = self.anim.get_mut(&k).filter(|a| a.0.x > 0.995) {
                 a.0 = Spring::at(1.0);
             }
@@ -248,7 +242,6 @@ impl Ui {
     }
 }
 
-// held keys come along with the key code
 pub const CTRL: u16 = 256;
 pub const SHIFT: u16 = 512;
 
@@ -283,7 +276,7 @@ impl Field {
         self.all = !self.s.is_empty();
     }
 
-    // Takes what was typed. Keys it has no use for stay in ui.keys. True = the text is a new one
+    // true = text changed
     pub fn feed(&mut self, ui: &mut Ui, max: usize) -> bool {
         let mut add: String = std::mem::take(&mut ui.text).chars().filter(|c| !c.is_control()).collect();
         let mut c: Vec<char> = self.s.chars().collect();
@@ -353,7 +346,6 @@ impl Field {
         std::mem::replace(&mut self.s, new) != self.s
     }
 
-    // the text itself with its caret, b = the space it may use
     pub fn draw(&mut self, ui: &mut Ui, th: &Theme, k: u64, b: R, size: f32, hint: &str, focus: bool) {
         let shown: String = if self.secret { "\u{2022}".repeat(self.s.chars().count()) } else { self.s.clone() };
         let upto = |n: usize| shown.chars().take(n).collect::<String>();
@@ -389,7 +381,6 @@ impl Field {
     }
 }
 
-// a list that is taller than the space it has
 #[derive(Clone)]
 pub struct Scroll {
     pub x: Spring,
@@ -404,7 +395,6 @@ impl Default for Scroll {
 }
 
 impl Scroll {
-    // returns where the list begins. v = the visible part, tall = all of it
     pub fn begin(&mut self, ui: &mut Ui, v: R, tall: f32) -> f32 {
         let max = (tall - v.h).max(0.0);
         if ui.wheel != 0.0 && v.has(ui.mouse_at()) {
@@ -471,7 +461,7 @@ mod tests {
         assert_eq!(go("hello", &[]), ("hello".into(), true, 0));
         assert_eq!(go("", &[VK_LEFT.0, VK_LEFT.0, VK_BACK.0]), ("helo".into(), true, 0));
         assert_eq!(go("l", &[]), ("hello".into(), true, 0));
-        // it has no use for the down key
+        // not used
         assert_eq!(go("", &[VK_DOWN.0]), ("hello".into(), false, 1));
         assert_eq!(go(" to all", &[VK_END.0]), ("hello to a".into(), true, 0));
         assert_eq!(go("", &[VK_BACK.0 | CTRL]), ("hello to ".into(), true, 0));

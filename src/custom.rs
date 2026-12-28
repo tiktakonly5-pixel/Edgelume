@@ -1,4 +1,4 @@
-// Everything the user can change about the look, on top of the theme they picked
+// Custom look on top of the theme
 use crate::{faces, geom::*, theme::*};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -9,7 +9,7 @@ pub enum Unit {
     Percent,
     Times,
     Speed,
-    // four of these follow each other, one for each corner
+    // four in a row, one per corner
     Corner,
     Pick(&'static [&'static str]),
 }
@@ -156,7 +156,6 @@ pub enum Hue {
     Shut,
     Badge,
 }
-// key, name and note, in the order from above
 pub const HUES: &[(Hue, &str, &str, &str)] = &[
     (Hue::Accent, "accent", "Accent", "Switches, sliders and whatever is picked"),
     (Hue::Text, "text", "Text", "Where it could not be read it turns black or white"),
@@ -177,14 +176,14 @@ pub const HUES: &[(Hue, &str, &str, &str)] = &[
 #[derive(Serialize, Deserialize, Clone, PartialEq, Default, Debug)]
 #[serde(default)]
 pub struct Custom {
-    // what is not in here follows the theme
+    // only what was changed
     pub n: BTreeMap<String, f32>,
     pub c: BTreeMap<String, String>,
-    // empty = the one that comes with the app
+    // empty = ours
     pub font: String,
 }
 
-// a whole look, to keep or to hand to somebody else
+// a saved or shared look
 #[derive(Serialize, Deserialize, Clone, PartialEq, Default, Debug)]
 #[serde(default)]
 pub struct Kept {
@@ -235,7 +234,7 @@ impl Custom {
     pub fn even(&self, k: K) -> bool {
         (1..4).all(|i| !self.has(ALL[k as usize + i]))
     }
-    // only what this version knows, for settings that were pasted or edited by hand
+    // drop unknown values
     pub fn clean(mut self) -> Custom {
         self.n.retain(|k, v| v.is_finite() && (KNOBS.iter().any(|d| d.key == k) || faces::knows(k, *v)));
         for (k, v) in self.n.iter_mut() {
@@ -265,7 +264,7 @@ pub fn hex_of(c: C) -> String {
     format!("{:02x}{:02x}{:02x}", v(c.0), v(c.1), v(c.2))
 }
 
-// hue, saturation and value, all from 0 to 1
+// all 0 to 1
 pub fn hsv(h: f32, s: f32, v: f32) -> C {
     let f = |n: f32| {
         let k = (n + h * 6.0) % 6.0;
@@ -288,7 +287,7 @@ pub fn to_hsv(c: C) -> (f32, f32, f32) {
     (h / 6.0, if hi > 0.0 { d / hi } else { 0.0 }, hi)
 }
 
-// how bright a colour looks, 0 to 1
+// brightness, 0 to 1
 pub fn glow_of(c: C) -> f32 {
     let f = |v: f32| if v <= 0.04 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
     0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
@@ -297,12 +296,11 @@ pub fn contrast(a: C, b: C) -> f32 {
     let (a, b) = (glow_of(a), glow_of(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
-// black or white, whatever can be read on it
+// black or white text
 pub fn ink_on(c: C) -> C {
     if glow_of(c) > 0.32 { C::hex(0x141415) } else { C::hex(0xffffff) }
 }
 
-// parts of the app that have a look of their own
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Area {
     Bar,
@@ -368,7 +366,7 @@ fn base(k: K, t: &Theme) -> f32 {
 // the theme with everything the user changed
 pub fn dress(from: &Theme, c: &Custom) -> Theme {
     let mut t = *from;
-    // bevelled boxes can't be round, so it loses the bevel when somebody wants that
+    // bevel can't be round
     if t.bevel && ALL.iter().any(|k| KNOBS[*k as usize].unit == Corner && c.get(*k).is_some_and(|v| v > 0.0)) {
         t.bevel = false;
         t.edge = (C::hex(0xf4f4f4), C::hex(0x5a5a5a));
@@ -390,7 +388,6 @@ pub fn dress(from: &Theme, c: &Custom) -> Theme {
     t.bar = (see(t.bar.0, up), see(t.bar.1, low.or(up)));
     t.edge = (see(t.edge.0, c.hue(Hue::Edge)), see(t.edge.1, c.hue(Hue::Edge)));
     t.tile = (see(t.tile.0, c.hue(Hue::Tile)), see(t.tile.1, c.hue(Hue::Tile)));
-    // both ends change together, the difference between them stays as long as there is room
     let solid = |p: &mut (C, C), v: Option<f32>| {
         if let Some(v) = v {
             let d = (p.0 .3 - p.1 .3) / 2.0 * (4.0 * v * (1.0 - v)).min(1.0);
@@ -421,7 +418,6 @@ pub fn dress(from: &Theme, c: &Custom) -> Theme {
     t.own_text = c.hue(Hue::Text).is_some();
     t.tinted = HUES.iter().any(|h| c.c.contains_key(h.1));
     faces::pick(&mut t, c);
-    // icons and tiles sit on the bar, so they go with its colour
     if t.tinted {
         t.light = t.on(Area::Bar).light;
     }
@@ -444,7 +440,6 @@ impl Theme {
         self.v(k).round().max(0.0) as usize
     }
 
-    // the text in this colour, and everything that is made from it
     pub fn ink(&mut self, c: C) {
         self.text = c;
         self.light = glow_of(c) < 0.18;
@@ -452,7 +447,6 @@ impl Theme {
         (self.dim, self.faint, self.track, self.hover) = (c.a(f), c.a(0.4), c.a(0.16), C(c.0, c.1, c.2, 0.085 * self.v(K::TileGlow)));
     }
 
-    // the look of one part. Drawing code only knows r, tr and the colours
     pub fn on(&self, p: Area) -> Theme {
         let mut t = *self;
         let mut back = |i: usize| t.pop = self.backs[i];
@@ -481,7 +475,7 @@ impl Theme {
         for c in [&mut t.edge.0, &mut t.edge.1] {
             c.3 = (c.3 * line).min(1.0);
         }
-        // colours that were picked by hand can hide the text
+        // keep the text readable
         if self.tinted || self.own_text {
             let b = if p == Area::Bar { self.bar.0.mix(self.bar.1, 0.5) } else { t.pop };
             // something of the wallpaper shines through
@@ -494,7 +488,7 @@ impl Theme {
     }
 }
 
-// all corners from one number. Small things get less of it than big ones
+// all corners from one number
 pub fn corners(r: f32) -> Vec<(K, f32)> {
     use K::*;
     [(BarR, 1.2), (TileR, 0.95), (PopR, 1.1), (PopIn, 0.7), (PopTip, 0.6), (PeekR, 0.7), (PeekPic, 0.35), (NoteR, 0.7), (NoteIn, 0.4), (TabR, 0.9), (TabCard, 0.6), (TabPic, 0.35), (WinR, 0.8), (WinIn, 0.55), (WinNav, 0.7), (ShutR, 0.3), (CapR, 0.2), (BtnR, 0.7), (FlipR, 0.7), (SlideR, 0.08)]
@@ -506,7 +500,7 @@ pub fn corners(r: f32) -> Vec<(K, f32)> {
         .collect()
 }
 
-// ready-made looks that work with every theme: only what they change
+// ready-made styles
 pub fn styles() -> Vec<(&'static str, &'static str, Custom)> {
     use K::*;
     let all = corners;
@@ -632,7 +626,6 @@ mod tests {
             for p in [Area::Pop, Area::Note, Area::Tab] {
                 assert_eq!((d.on(p).pop, d.on(p).edge, d.on(p).hover, d.on(p).light), (t.pop, t.edge, t.hover, t.light));
             }
-            // every value the theme gives has to be one that can be picked
             for (d, v) in KNOBS.iter().zip(d.k) {
                 assert!(v >= d.lo && v <= d.hi + 0.05, "{} {} {v}", t.id, d.key);
             }

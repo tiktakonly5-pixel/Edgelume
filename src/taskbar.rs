@@ -13,13 +13,12 @@ use windows::{
     },
 };
 
-// asked for by name, going through all windows takes much longer
+// much faster by name
 pub fn bars() -> Vec<HWND> {
     let mut v = vec![];
     for c in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
         let mut last = None;
         while let Ok(h) = unsafe { FindWindowExW(None, last, c, None) } {
-            // the list can change while we go through it
             if v.contains(&h) || v.len() > 32 {
                 break;
             }
@@ -45,8 +44,8 @@ fn note() -> std::path::PathBuf {
     config::dir().join("windows-taskbar.txt")
 }
 
-// Explorer shows its taskbar again whenever something opens or blinks.
-// So it is also made see-through: when it pops up, there is nothing to see or click.
+// Explorer keeps showing its taskbar,
+// so make it see-through too
 const VEIL: i32 = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as i32;
 
 fn veiled(h: HWND) -> bool {
@@ -68,12 +67,11 @@ fn unveil(h: HWND, layered: bool) {
     }
 }
 
-// The old state is kept on disk so it can always be put back.
+// saved, so it can be put back
 static HIDE: AtomicBool = AtomicBool::new(false);
 
 pub fn hide() {
     HIDE.store(true, Ordering::Relaxed);
-    // right after signing in Explorer may not have one yet, then this runs again
     if bars().is_empty() {
         return;
     }
@@ -98,7 +96,6 @@ fn hide_one(h: HWND) {
     }
 }
 
-// hears about every window Explorer shows, and sends the taskbar away at once
 pub fn watch() {
     thread_local!(static HOOK: std::cell::Cell<HWINEVENTHOOK> = const { std::cell::Cell::new(HWINEVENTHOOK(std::ptr::null_mut())) });
     unsafe extern "system" fn shown(_: HWINEVENTHOOK, _: u32, h: HWND, what: i32, _: i32, _: u32, _: u32) {
@@ -152,7 +149,7 @@ pub fn is_hidden_by_us() -> bool {
     note().exists()
 }
 
-// a tiny second process that brings the taskbar back if the bar dies
+// brings the taskbar back if we crash
 pub fn spawn_guard() {
     if let Ok(exe) = std::env::current_exe() {
         use std::os::windows::process::CommandExt;
@@ -167,11 +164,10 @@ pub fn guard(pid: u32) {
             let _ = CloseHandle(p);
         }
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        // signing out: leave it hidden, so it doesn't show up first next time
+        // leave it hidden
         if GetSystemMetrics(SM_SHUTTINGDOWN) != 0 {
             return;
         }
-        // a fresh bar may have taken over already
         if FindWindowW(w!("EdgelumeBar"), None).is_err() {
             if is_hidden_by_us() {
                 restore();
@@ -185,7 +181,7 @@ pub fn guard(pid: u32) {
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const TASK: &str = "Edgelume";
 
-// Windows holds normal startup programs back for many seconds, a sign-in task starts at once
+// a task starts faster than the Run list
 pub fn autostart(on: bool) {
     if crate::dry(&format!("start with Windows {on}")) {
         return;
@@ -251,7 +247,6 @@ fn info(m: HMONITOR) -> (RECT, RECT) {
     }
     (i.rcMonitor, i.rcWork)
 }
-// gives an edge the Windows taskbar sits on back to the screen, or to the taskbar
 fn edge_of(m: HMONITOR, mon: RECT, work: &mut RECT, taken: bool) {
     for h in bars() {
         let mut r = RECT::default();
@@ -271,8 +266,8 @@ fn edge_of(m: HMONITOR, mon: RECT, work: &mut RECT, taken: bool) {
     }
 }
 
-// Keeps maximized windows above the bar. Windows is not asked to tell everybody about it:
-// the desktop would lay out all its icons again, with other gaps
+// Keeps maximized windows above the bar.
+// Don't tell everybody, or the icons move
 pub fn reserve(mon: RECT, height: i32) {
     let m = unsafe { MonitorFromPoint(POINT { x: mon.left, y: mon.top }, MONITOR_DEFAULTTONEAREST) };
     let (mon, old) = info(m);
@@ -305,7 +300,6 @@ fn set_work(m: HMONITOR, old: RECT, new: RECT) {
         if SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_err() {
             return;
         }
-        // windows that stood on the old edge follow it
         for h in all_windows() {
             let mut f = RECT::default();
             let mut r = RECT::default();
@@ -327,7 +321,7 @@ fn set_work(m: HMONITOR, old: RECT, new: RECT) {
     }
 }
 
-// icons Windows itself puts in the tray. We have our own drawings for them
+// we draw these ourselves
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Own {
     No,
@@ -350,12 +344,11 @@ pub struct TrayIcon {
     pub img: Option<Arc<Rgba>>,
     pub path: String,
     pub own: Own,
-    // the program it belongs to, for a big sharp icon
     pub exe: String,
 }
 
-// Windows 10 keeps tray icons in plain toolbars, so they can be read from there.
-// Windows 11 draws them itself, so there we list the running apps it has written down.
+// Windows 10: read the toolbars.
+// Windows 11: use its app list
 pub fn tray_icons() -> Vec<TrayIcon> {
     from_toolbars().filter(|v| !v.is_empty()).unwrap_or_else(|| from_registry(w!("Control Panel\\NotifyIconSettings")))
 }
@@ -379,7 +372,6 @@ fn from_registry(root: PCWSTR) -> Vec<TrayIcon> {
             if RegGetValueW(k, PCWSTR(name.as_ptr()), w!("ExecutablePath"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut len)) != ERROR_SUCCESS {
                 continue;
             }
-            // paths may start with a folder id, so compare the end
             let p = String::from_utf16_lossy(&b[..(len as usize / 2).saturating_sub(1)]).to_lowercase();
             let tail = if p.starts_with('{') { p.split_once('}').map(|x| x.1).unwrap_or("") } else { &p };
             let Some(path) = running.iter().find(|r| !tail.is_empty() && r.to_lowercase().ends_with(tail)) else { continue };
@@ -473,7 +465,6 @@ fn from_toolbars() -> Option<Vec<TrayIcon>> {
             let _ = VirtualFreeEx(p, mem, 0, MEM_RELEASE);
         }
         let _ = CloseHandle(p);
-        // a program with several icons shows something in each of them, so those keep their own pictures
         let many: Vec<String> = out.iter().map(|t: &TrayIcon| t.exe.clone()).collect();
         for t in &mut out {
             if many.iter().filter(|e| **e == t.exe).count() > 1 {
@@ -548,7 +539,6 @@ pub fn tray_click(t: &TrayIcon, right: bool, double: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // saves the tray icons of this PC to look at them
     #[test]
     #[ignore]
     fn dump_tray() {
@@ -564,7 +554,6 @@ mod tests {
             }
         }
     }
-    // a pretend copy of the Windows 11 list, removed again at the end
     #[test]
     fn eleven() {
         let me = std::env::current_exe().unwrap().display().to_string();
@@ -582,7 +571,6 @@ mod tests {
             assert_eq!(v[0].path.to_lowercase(), me.to_lowercase());
         }
     }
-    // makes a sign-in task that does nothing, and removes it again
     #[test]
     fn sign_in_task() {
         unsafe {

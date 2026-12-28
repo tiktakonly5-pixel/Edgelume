@@ -1,4 +1,4 @@
-// Gives memory back when the bar has nothing to do
+// Frees memory when idle
 use crate::{apps, bar::*, find, pics, toast};
 use std::{
     collections::HashSet,
@@ -12,12 +12,11 @@ pub struct Lean {
 }
 
 impl Lean {
-    // the first time comes when the start is over
     pub fn new() -> Lean {
         Lean { calm: Instant::now() + Duration::from_secs(8), due: true }
     }
 
-    // used = a panel is open. True = it is time to tidy up
+    // true = clean up
     pub fn step(&mut self, used: bool) -> bool {
         if used {
             (self.calm, self.due) = (Instant::now(), true);
@@ -31,7 +30,6 @@ impl Lean {
 }
 
 pub fn tidy(bars: &mut [Bar], sh: &mut Shared) {
-    // the small icons of the app list stay, so Start has them at once
     let bar: HashSet<&str> = sh.order.iter().filter_map(|o| o.strip_prefix("app:")).collect();
     apps::with(|a| {
         let list: HashSet<&str> = a.index.iter().map(|s| s.path.as_str()).collect();
@@ -47,10 +45,9 @@ pub fn tidy(bars: &mut [Bar], sh: &mut Shared) {
     }
     sh.g.trim();
     unsafe {
-        // the heaps hold on to freed blocks until they are asked
+        // give freed blocks back
         let o = [1u32, 0];
         let _ = HeapSetInformation(None, HeapOptimizeResources, Some(&o as *const _ as _), std::mem::size_of_val(&o));
-        // what was only needed for the start or a panel goes, what is in use comes back by itself
         let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
     }
 }

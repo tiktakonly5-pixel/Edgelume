@@ -1,6 +1,6 @@
 // "5 miles in km", "72f to c", "15% of 80"
 
-// kind, how much of the base unit, how to write it, names
+// kind, factor, name, other names
 const UNITS: &[(u8, f64, &str, &str)] = &[
     (0, 0.001, "mm", "mm millimeter millimetre"),
     (0, 0.01, "cm", "cm centimeter centimetre"),

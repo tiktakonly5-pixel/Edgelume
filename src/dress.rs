@@ -1,4 +1,4 @@
-// The tab "Widgets" on the Customize page: ready sets, then faces and colours for each one
+// Widgets tab: sets, faces, colours
 use super::*;
 use crate::faces::{slot, COATS, FACES, KITS, SLOTS};
 
@@ -12,7 +12,6 @@ fn name_of(i: usize) -> &'static str {
 }
 
 impl Set {
-    // the tile that stands for this slot: one of the user's own if there is one
     fn tile_of(&self, i: usize) -> String {
         let w = FACES[i].0;
         if !matches!(w, "num" | "ai") {
@@ -48,7 +47,7 @@ impl Set {
         self.all_coats(th, x, y, w)
     }
 
-    // how much of the wallpaper goes through its background
+    // opacity of the background
     fn see_through(&mut self, th: &Theme, x: f32, y: f32, w: f32) -> f32 {
         let i = self.tune.at;
         let top = y;
@@ -113,7 +112,6 @@ impl Set {
         y + (KITS.len() as f32 / n).ceil() * (ch + gap) + 8.0
     }
 
-    // names of all widgets, one of them is picked
     fn which(&mut self, th: &Theme, x: f32, y: f32, w: f32) -> f32 {
         let (mut cx, mut cy) = (x, y);
         let mut to = None;
@@ -156,7 +154,6 @@ impl Set {
         let key = self.tile_of(i);
         let bar = self.sh.th.on(Area::Bar);
         let gap = 12.0;
-        // as many beside each other as the widest one allows
         let mut all = vec![];
         for f in 0..names.len() {
             let mut t = bar;
@@ -189,7 +186,6 @@ impl Set {
         y + (names.len() as f32 / n).ceil() * (ch + gap) + 8.0
     }
 
-    // one tile as it looks on the bar, s times as large
     pub fn tile(&mut self, t: &Theme, key: &str, r: R, s: f32, k: u64) {
         let ghost = std::mem::replace(&mut self.ui.ghost, true);
         self.ui.pen.push(s, r.cx(), r.cy(), 0.0, 0.0);
@@ -198,7 +194,6 @@ impl Set {
         self.ui.pen.fill(r, rad, C(t.bar.1 .0, t.bar.1 .1, t.bar.1 .2, 0.55));
         tile_box(&self.ui.pen, t, r, rad, 0.0);
         self.ui.pen.stroke(r, rad, 1.0, t.track.a(0.7));
-        // the bar can be taller, the tile here is not
         let mut t = *t;
         for i in 0..4 {
             t.k[K::TileR as usize + i] = rad.0[i];
@@ -221,7 +216,6 @@ impl Set {
         let ch = 70.0;
         let own = self.tune.hue == Some(Spot::Coat(i));
         let mut pick = None;
-        // the last one is a colour of the user's own
         for c in 0..=COATS.len() {
             let r = R::new(x + (c as f32 % n) * (cw + gap), y + (c as f32 / n).floor() * (ch + gap), cw, ch);
             if !self.seen(r) {

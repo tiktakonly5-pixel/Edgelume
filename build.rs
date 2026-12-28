@@ -1,6 +1,6 @@
 use std::{env, path::PathBuf, process::Command};
 
-// icon, manifest and version go in through rc.exe from the Windows SDK
+// icon and version, needs the Windows SDK
 fn main() {
     println!("cargo:rerun-if-changed=assets");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("app.res");

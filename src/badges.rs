@@ -1,5 +1,4 @@
-// How many new messages an app has. Windows doesn't tell other programs, so this comes from
-// its notifications since it was last in front, and from the number chat apps put in their title
+// Counts new messages from notifications and window titles
 use crate::{apps, live, toast};
 use std::{
     collections::{HashMap, HashSet},
@@ -10,10 +9,9 @@ use windows::Win32::System::Com::*;
 
 const CHATS: &[&str] = &["discord", "vesktop", "telegram", "whatsapp", "slack", "signal", "messenger", "viber", "teams", "skype", "element"];
 const BROWSERS: &[&str] = &["brave.exe", "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "vivaldi.exe", "waterfox.exe"];
-// only in the title of a browser. The number YouTube shows there is not about messages
+// the number on YouTube isn't messages
 const SITES: &[&str] = &["whatsapp", "messenger", "discord", "telegram", "slack", "microsoft teams"];
 
-// which app on the bar sent it, looked up once in the background
 static KEYS: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
 fn key_of(aumid: &str) -> Option<String> {
@@ -41,7 +39,7 @@ fn number(s: &str) -> Option<u32> {
     s.trim_end_matches('+').parse().ok()
 }
 
-// Some(0) = something is new, but nobody knows how much
+// Some(0) = new, count unknown
 fn from_title(key: &str, title: &str) -> Option<u32> {
     let file = key.rsplit('\\').next().unwrap_or(key);
     let low = title.to_lowercase();
@@ -66,7 +64,7 @@ fn from_title(key: &str, title: &str) -> Option<u32> {
 pub struct Badges {
     from: u64,
     seen: HashMap<String, u64>,
-    // app and how many, 0 = only a dot
+    // 0 = just a dot
     pub now: HashMap<String, u32>,
 }
 
@@ -75,7 +73,7 @@ impl Badges {
         Badges { from: unix(), seen: HashMap::new(), now: HashMap::new() }
     }
 
-    // bar = key and name of every app on it. True = something changed
+    // true = changed
     pub fn count(&mut self, on: bool, wins: &[apps::Win], bar: &[(String, String)], active: isize, flash: &HashSet<String>) -> bool {
         let mut new = HashMap::new();
         if let Some(w) = wins.iter().find(|w| w.hwnd == active) {
@@ -87,7 +85,7 @@ impl Badges {
             }
             let mut told: HashMap<String, u32> = HashMap::new();
             for t in toast::list().iter().filter(|t| t.at > self.from) {
-                // some programs send under a name that Start doesn't know
+                // some use a different name
                 let k = key_of(&t.aumid).filter(|k| bar.iter().any(|b| b.0 == *k)).or_else(|| bar.iter().find(|b| !t.app.is_empty() && b.1.eq_ignore_ascii_case(&t.app)).map(|b| b.0.clone()));
                 if let Some(k) = k.filter(|k| self.seen.get(k).is_none_or(|s| t.at > *s)) {
                     *told.entry(k).or_default() += 1;

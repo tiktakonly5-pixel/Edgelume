@@ -25,7 +25,7 @@ pub enum PopKind {
     Habits,
     Screen,
     Steam,
-    // made from the key of the tile, see counts.rs
+    // see counts.rs
     Num(u64),
 }
 
@@ -37,11 +37,8 @@ pub enum Act {
     Menu(crate::pops::MenuAct),
     TaskView,
     NextLang,
-    // waits until the panel is gone, then works on the whole screen
     Tool(Tool),
-    // number of the clip, true = only its letters
     Paste(u64, bool),
-    // the menu of another program comes, the panel stays
     TrayMenu,
     Awake,
     // so many minutes more until a break
@@ -121,7 +118,6 @@ impl Clockwork {
             self.watch_from = Some(Instant::now());
         }
     }
-    // text to show when something has just run out
     pub fn tick(&mut self, c: &Config) -> Option<&'static str> {
         if self.timer_from.is_some() && self.timer() <= 0.0 {
             self.timer_from = None;
@@ -153,11 +149,10 @@ pub fn now() -> SYSTEMTIME {
     unsafe { GetLocalTime() }
 }
 
-// how much larger than usual widgets are drawn. They have to fit into the bar
+// has to fit into the bar
 pub fn inner(th: &Theme) -> f32 {
     th.v(K::Inner).min(th.v(K::BarH) / 46.0)
 }
-// as wide as the tile of this widget
 pub fn tile_w(th: &Theme, w: &str, l: &Live, cfg: &Config) -> f32 {
     width(th, w, l, cfg) * inner(th)
 }
@@ -346,7 +341,6 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, w: &str, id: u64, r: R) {
         }
         "weather" => {
             if let Some(v) = &l.weather {
-                // picture and words are one group in the middle of the tile
                 let (t, word) = (deg(v.temp), weather_word(v.code));
                 let w = ui.pen.tw(&t, 17.0, 500).max(ui.pen.tw(word, 10.5, 500)).min(r.w - 54.0);
                 let x = r.cx() - (35.0 + w) / 2.0;
@@ -378,7 +372,6 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, w: &str, id: u64, r: R) {
             let mut x = r.cx() - (full + rest) / 2.0;
             let x0 = x;
             x += ui.roll(sub(id, 50), &s, x, y, 22.0, 500, th.text);
-            // the small parts share the baseline of the big time
             let low = |size: f32| y + (22.0 - size) * 0.727 / 2.0;
             if cx.cfg.seconds {
                 x += 2.0;
@@ -643,7 +636,6 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, w: &str, id: u64, r: R) {
                 _ => (if l.awake { CUP } else { TOOLS }, PopKind::Tools),
             };
             ui.pen.icon_mid(d, r.cx(), r.cy(), s, th.text);
-            // like on a phone: somebody listens or watches
             let on = w == "tools" && !(l.mic.is_empty() && l.cam.is_empty());
             let a = ui.go(sub(id, 1), on as u32 as f32, SNAP);
             if a > 0.01 {
@@ -715,7 +707,7 @@ fn ring(ui: &mut Ui, th: &Theme, k: u64, d: &'static str, f: f32, x: f32, r: R) 
     ui.pen.text(&format!("{:.0}%", f * 100.0), x, r.b() - 8.5, 9.5, 600, th.dim, Al::M);
 }
 
-// date + n days: year, month, day, weekday
+// year, month, day, weekday
 pub fn add_days(t: &SYSTEMTIME, n: i64) -> (i32, u32, u32, usize) {
     let (mut y, mut m, mut d) = (t.wYear as i32, t.wMonth as u32, t.wDay as i64 + n);
     while d > month_len(y, m) as i64 {

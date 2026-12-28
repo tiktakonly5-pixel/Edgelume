@@ -4,7 +4,7 @@ use windows::{
     Win32::Graphics::Direct2D::{Common::*, *},
 };
 
-// 24x24 icons. "#" at the start means filled, "%" filled with holes, the rest are lines.
+// 24x24 icons. "#" = filled, "%" = filled with holes, else lines
 pub const LOGO: &str = "#M1 5 C1 2.8 2.8 1 5 1 L10 1 C10.55 1 11 1.45 11 2 L11 10 C11 10.55 10.55 11 10 11 L2 11 C1.45 11 1 10.55 1 10 Z M23 5 C23 2.8 21.2 1 19 1 L14 1 C13.45 1 13 1.45 13 2 L13 10 C13 10.55 13.45 11 14 11 L22 11 C22.55 11 23 10.55 23 10 Z M1 19 C1 21.2 2.8 23 5 23 L10 23 C10.55 23 11 22.55 11 22 L11 14 C11 13.45 10.55 13 10 13 L2 13 C1.45 13 1 13.45 1 14 Z M23 19 C23 21.2 21.2 23 19 23 L14 23 C13.45 23 13 22.55 13 22 L13 14 C13 13.45 13.45 13 14 13 L22 13 C22.55 13 23 13.45 23 14 Z";
 pub const CALENDAR: &str = "M6 5 L18 5 A2 2 0 0 1 20 7 L20 18 A2 2 0 0 1 18 20 L6 20 A2 2 0 0 1 4 18 L4 7 A2 2 0 0 1 6 5 Z M4 10 L20 10 M8.5 3 L8.5 6.5 M15.5 3 L15.5 6.5";
 pub const HABIT: &str = "M4 12 A8 8 0 0 1 17.9 6.6 L20 8.8 M20 4.4 L20 8.8 L15.6 8.8 M20 12 A8 8 0 0 1 6.1 17.4 L4 15.2 M4 19.6 L4 15.2 L8.4 15.2";
@@ -125,7 +125,7 @@ enum Seg {
     Z,
 }
 
-// reads the path text of an svg, big and small letters
+// reads svg paths
 fn parse(d: &str) -> Vec<Seg> {
     let d = d.trim_start_matches(['#', '%']);
     let b = d.as_bytes();
@@ -214,8 +214,7 @@ fn parse(d: &str) -> Vec<Seg> {
     }
 }
 
-// Scales to k pixels per unit and moves straight lines onto whole pixels.
-// w = line width in pixels, 0 for filled shapes.
+// k = scale, w = line width, 0 = filled
 fn fit(v: &mut [Seg], k: f32, w: f32, snap: bool) {
     let (mut xs, mut ys): (Vec<f32>, Vec<f32>) = (vec![], vec![]);
     let (mut at, mut from) = ((0.0, 0.0), (0.0, 0.0));
@@ -254,7 +253,6 @@ fn fit(v: &mut [Seg], k: f32, w: f32, snap: bool) {
     }
 }
 
-// size = None keeps the 24x24 grid, Some((k, w)) makes a copy that sits on the pixels
 pub fn build(f: &ID2D1Factory1, d: &str, size: Option<(f32, f32)>) -> Result<ID2D1PathGeometry1> {
     let mut v = parse(d);
     if let Some((k, w)) = size {
@@ -275,7 +273,6 @@ pub fn build(f: &ID2D1Factory1, d: &str, size: Option<(f32, f32)>) -> Result<ID2
                 (open, from) = (true, a);
                 continue;
             }
-            // after a close the next piece starts where the last one did
             if !open {
                 s.BeginFigure(v2(from.0, from.1), begin);
                 open = true;
@@ -311,7 +308,6 @@ mod tests {
     fn paths() {
         assert_eq!(parse("m1 2 3-.5.5.5h2V9z"), vec![Seg::M((1.0, 2.0)), Seg::L((4.0, 1.5)), Seg::L((4.5, 2.0)), Seg::L((6.5, 2.0)), Seg::L((6.5, 9.0)), Seg::Z]);
         assert_eq!(parse("M0 0a5 5 0 0 1-.5 4.9"), vec![Seg::M((0.0, 0.0)), Seg::A((5.0, 5.0), 0.0, false, true, (-0.5, 4.9))]);
-        // a line 1.5 px wide has one edge exactly on a pixel
         let mut v = parse("M4 9.5 L12 9.5");
         fit(&mut v, 0.7, 1.5, true);
         let Seg::L(p) = v[1] else { panic!() };

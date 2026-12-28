@@ -1,4 +1,4 @@
-// Our own notification: a glass card in the lower right corner, it does all the one from Windows can do
+// Our own notifications
 use crate::{bar::*, custom::*, float::*, geom::*, gfx::*, icons::*, panel::*, pics::Wholes, theme::*, toast, toast::*, ui::*, wallpaper::Rgba, Ev};
 use std::{sync::Arc, time::Instant};
 use windows::{
@@ -30,7 +30,7 @@ struct Card {
     s: Shown,
     fields: Vec<Field>,
     picks: Vec<String>,
-    // number of the choice that is open, and of the field that is typed in
+    // open list, active field
     open: Option<usize>,
     typing: Option<usize>,
     more: bool,
@@ -47,22 +47,21 @@ pub struct Banner {
     pub f: Float,
     card: Option<Card>,
     born: Spring,
-    // how much of the height has blur behind it
+    // height of the blur
     soft: f32,
     room: (f32, f32),
     // who had the keyboard before
     before: HWND,
     // the one that was here last
     past: u64,
-    // it hangs on the left, so it is pushed away to the left
     left: bool,
-    // only there to show what one looks like
+    // only a sample
     sample: Option<Shown>,
     // how many of our own there were
     count: u64,
 }
 
-// numbers of samples begin here, no real one gets that far
+// samples start here
 const SAMPLE: u64 = 1 << 60;
 
 // corners of what is on the card
@@ -70,7 +69,7 @@ pub fn inner(th: &Theme) -> f32 {
     th.v(K::NoteIn)
 }
 
-// as much of the text as fits on n lines, and how tall that is
+// cut the text to n lines
 pub fn lines(p: &Pen, s: &str, l: &Look, w: f32) -> (String, f32) {
     let size = p.fit(l.size);
     let tall = |s: &str| p.g.lay(s, size, l.weight, w, true).h;
@@ -105,7 +104,6 @@ pub fn text(p: &Pen, th: &Theme, s: &str, l: &Look, x: f32, y: f32, w: f32, draw
     h
 }
 
-// how tall a picture gets when it is this wide
 fn tall(p: Option<&Arc<Rgba>>, w: f32, most: f32) -> f32 {
     p.map(|p| (w * p.h as f32 / p.w.max(1) as f32).min(most).round()).unwrap_or(most * 0.6)
 }
@@ -205,7 +203,7 @@ impl Card {
         }
     }
 
-    // Everything on the card from top to bottom. Without draw it only says how tall it is
+    // no draw = only measure
     #[allow(clippy::too_many_arguments)]
     fn flow(&mut self, ui: &mut Ui, sh: &mut Shared, th: &Theme, r: R, near: f32, draw: bool) -> (f32, Option<Hit>) {
         let t = self.s.t.clone();
@@ -268,7 +266,7 @@ impl Card {
         }
 
         if self.more {
-            // what the menu of the one from Windows has
+            // same menu as in Windows
             let mut rows: Vec<(String, Hit)> = t.menu.iter().enumerate().map(|(i, m)| (m.label.clone(), Hit::Menu(i))).collect();
             rows.push((format!("Turn off notifications from {}", t.app), Hit::Mute));
             rows.push(("Notification settings".into(), Hit::Settings));
@@ -287,7 +285,6 @@ impl Card {
             return (y + 8.0 - r.y, hit);
         }
 
-        // picture on the left, texts next to it
         let logo = if t.logo.is_empty() { 0.0 } else { 46.0 };
         let (x, w) = (r.x + P + if logo > 0.0 { logo + 13.0 } else { 0.0 }, r.w - P * 2.0 - if logo > 0.0 { logo + 13.0 } else { 0.0 });
         let top = y;
@@ -389,7 +386,7 @@ impl Card {
             }
         }
 
-        // next to each other as long as the words fit, else below each other
+        // side by side if it fits
         let b: Vec<usize> = (0..t.buttons.len()).filter(|i| t.buttons[*i].at.is_none()).collect();
         if !b.is_empty() {
             y += 10.0;
@@ -451,7 +448,6 @@ impl Banner {
         Ok(Banner { f: Float::new(sh)?, card: None, soft: 0.0, born: Spring::at(0.0), room: (0.0, 0.0), before: HWND::default(), past: 0, left: false, sample: None, count: 0 })
     }
 
-    // something is new on the banner of Windows
     pub fn news(&mut self) {
         self.f.dirty = true;
     }
@@ -548,7 +544,7 @@ impl Banner {
         let th = sh.th.on(Area::Note);
         sh.ink = (th.text, th.track);
         let (wide, away, place) = (th.v(K::NoteWide).round(), th.v(K::NoteAway), th.pick(K::NotePlace));
-        // where it hangs: at the top or not, and -1 left, 0 middle, 1 right
+        // top or not, -1 left, 0 middle, 1 right
         let (up, side) = (place > 2, 1.0 - (place % 3) as f32);
         if self.sample.is_none() && self.card.is_none() {
             if let Some(t) = next_own() {
@@ -556,9 +552,9 @@ impl Banner {
                 self.sample = Some(Shown { n: SAMPLE + (1 << 40) + self.count, rev: 0, t: Arc::new(t) });
             }
         }
-        // Windows keeps the old one for a moment after a click
+        // Windows keeps the old one a moment
         let now = current().filter(|s| s.n != self.past).or(self.sample.clone());
-        // another one waits until this one is gone
+        // one at a time
         match (&mut self.card, now) {
             (Some(c), Some(s)) if s.n == c.s.n => {
                 if s.rev != c.s.rev {
@@ -601,7 +597,6 @@ impl Banner {
             }
         }
 
-        // the menu takes the place of the text, so the card stays as tall as it was and the button under the mouse
         let more = std::mem::replace(&mut c.more, false);
         let none = R::new(0.0, 0.0, wide, 0.0);
         let mut tall = c.flow(&mut self.f.ui, sh, &th, none, 0.0, false).0;
@@ -615,7 +610,7 @@ impl Banner {
         let fresh = self.born.x < 0.02;
         let h = if fresh { self.f.ui.go_from(id("note-h"), tall, tall, feel) } else { self.f.ui.go(id("note-h"), tall, feel) };
 
-        // the lower right corner of the main screen, above the bar
+        // lower right, above the bar
         let k = self.f.ui.scale;
         let mut work = RECT::default();
         unsafe {
@@ -623,7 +618,7 @@ impl Banner {
         }
         let low = if crate::unseen() { self.room.1 - 70.0 } else { (work.bottom - self.f.mon.top) as f32 / k };
         let fw = wide + AIR * 2.0;
-        // never smaller while it is there, so nothing jumps
+        // never shrink, no jumps
         let most = if self.f.on { (self.f.surf.h as f32 / k).max(tall + AIR * 2.0) } else { tall + AIR * 2.0 };
         let fh = most.max(h + AIR * 2.0).min(self.room.1);
         let left = (self.room.0 - wide) / 2.0 + side * ((self.room.0 - wide) / 2.0 - away) - AIR;
@@ -636,12 +631,11 @@ impl Banner {
             self.f.ui.busy |= c.x.step(to, Feel(5.0, 1.0), dt);
         }
         let a = (self.born.x * (1.0 - c.x.x / wide)).clamp(0.0, 1.0);
-        // it leaves to the side where it hangs
         self.left = side < 0.0;
         let push = if self.left { -c.x.x } else { c.x.x };
         let r = R::new(AIR + push, if up { AIR } else { fh - AIR - h }, wide, h);
         let rad = th.rad(K::NoteR);
-        // resizing the blur is slow, so it changes once and not with every picture
+        // blur resize is slow, do it once
         self.soft = if fresh || (h - tall).abs() < 0.6 { h } else { self.soft.min(tall) };
         self.f.glass(&th, sh.to.glass, r, R::new(r.x, if up { r.y } else { r.b() - self.soft }, r.w, self.soft), rad, a);
         self.f.ui.pen.alpha = a;
@@ -681,7 +675,7 @@ impl Banner {
             _ => {}
         }
 
-        // it leaves by itself, but not while somebody is busy with it or away from the PC
+        // wait while the user is busy or away
         let waits = c.s.t.stays() || inside || c.grab.is_some() || c.typing.is_some() || c.open.is_some() || c.more || (c.s.n < SAMPLE || !c.s.t.tag.is_empty()) && idle();
         if !waits && !c.gone && !crate::unseen() {
             c.left -= old.min(0.5) / if c.s.t.tag == "update" { 1.0 } else { th.v(K::NoteStay) };

@@ -1,6 +1,6 @@
-// The icons on the desktop. Explorer keeps them inside the space above its own taskbar,
-// and spreads them out when that space changes. Both look wrong with our bar.
-// So we remember where every icon was, and put them back whenever Explorer moved them by itself
+// Keeps the desktop icons in place.
+// Explorer moves them when the free space changes,
+// so we save the places and put them back
 use crate::{apps::class, config, still, still::*};
 use std::{
     cell::{Cell, RefCell},
@@ -20,10 +20,9 @@ use windows::{
 
 const SPACE: usize = 4096;
 
-// name of an icon and where it is
 type Spot = (String, i32, i32);
 
-// Explorer's icon list, with a bit of memory in Explorer to talk through
+// Explorer's list, with memory in Explorer
 struct List {
     h: HWND,
     p: HANDLE,
@@ -139,7 +138,7 @@ impl List {
             v.push(i);
         }
     }
-    // An icon pushes away the one it is put on, so this goes over them until all are right
+    // again until all are right
     fn place(&self, to: &[(i32, i32)]) -> Option<()> {
         for _ in 0..8 {
             let now = self.places()?;
@@ -150,7 +149,6 @@ impl List {
             if off.is_empty() {
                 break;
             }
-            // the ones going up start at the top, so their place is free already
             off.sort_by_key(|i| if to[*i].1 < now[*i].2 { now[*i].2 } else { 1 << 20 | -now[*i].2 & 0xfffff });
             for i in off {
                 self.move_to(i, to[i])?;
@@ -162,7 +160,6 @@ impl List {
         self.ask(LVM_SETITEMPOSITION, i, ((y & 0xffff) << 16 | x & 0xffff) as isize).map(|_| ())
     }
 
-    // how tall the picture of an icon is
     fn tall(&self) -> Option<i32> {
         let r = RECT { left: LVIR_ICON as i32, ..Default::default() };
         unsafe { WriteProcessMemory(self.p, self.mem, &r as *const _ as _, 16, None).ok()? };
@@ -170,7 +167,7 @@ impl List {
         let r = self.get::<RECT>(1)?[0];
         Some(r.bottom - r.top)
     }
-    // icons stand on a grid, and the user places them
+    // icons sit on a grid
     fn grid(&self) -> Option<(bool, bool)> {
         let ex = self.ask(LVM_GETEXTENDEDLISTVIEWSTYLE, 0, 0)? as u32;
         let own = unsafe { GetWindowLongW(self.h, GWL_STYLE) } as u32 & LVS_AUTOARRANGE != 0;
@@ -191,10 +188,9 @@ impl List {
 }
 
 impl List {
-    // where the icons belong now that some were dropped
+    // places after a drop
     fn after(&self, d: &Drag, up: POINT, keep: bool) -> Option<Vec<(i32, i32)>> {
         let now = self.places()?;
-        // some went into a folder or the bin
         if now.len() != d.from.len() || now.iter().zip(&d.from).any(|(a, b)| a.0 != b.0) {
             return Some(home(now, &d.from));
         }
@@ -210,7 +206,6 @@ impl List {
     }
 }
 
-// the row an icon is in stays the same when the gap changes
 fn in_rows(v: &[Spot], areas: &[RECT], from: i32, to: i32) -> Vec<Spot> {
     v.iter().map(|(n, x, y)| (n.clone(), *x, row(y - top(areas, *x, *y), from, to) + top(areas, *x, *y))).collect()
 }
@@ -218,8 +213,7 @@ fn top(areas: &[RECT], x: i32, y: i32) -> i32 {
     areas.iter().find(|a| x >= a.left && x < a.right && y >= a.top && y < a.bottom).map(|a| a.top).unwrap_or(0)
 }
 
-// Which gap the icons really stand on. Explorer can load them a moment after we set ours,
-// and then the next icon somebody moves pushes all the others down
+// the real gap, Explorer can be late
 fn pitch(v: &[Spot], areas: &[RECT], gap: i32) -> Option<i32> {
     let ys: Vec<i32> = v.iter().map(|(_, x, y)| y - top(areas, *x, *y)).collect();
     let first = *ys.iter().min()?;
@@ -232,8 +226,8 @@ fn row(y: i32, from: i32, to: i32) -> i32 {
     y - (y as f32 / from as f32).round() as i32 * (from - to)
 }
 
-// A full column pushes all icons behind it along, so each one goes where its name was before.
-// New ones stay in their row
+// A full column pushes the rest, so go back.
+// New ones stay
 fn home(rows: Vec<Spot>, was: &[Spot]) -> Vec<(i32, i32)> {
     let mut left: Vec<&Spot> = was.iter().collect();
     rows.into_iter()
@@ -247,23 +241,22 @@ fn home(rows: Vec<Spot>, was: &[Spot]) -> Vec<(i32, i32)> {
         .collect()
 }
 
-// Explorer keeps its own idea of how tall a row is, and nobody can tell it another one.
-// With every drop and refresh it lays out all icons with that, and most of them end up one row off
+// Explorer uses its own row height,
+// so icons end up one row off
 fn slid(now: &[Spot], to: &[(i32, i32)], gap: i32) -> bool {
     let off: Vec<_> = now.iter().zip(to).filter(|(n, t)| (n.1, n.2) != **t).collect();
     let row = off.iter().filter(|(n, t)| n.1 == t.0 && (n.2 - t.1).abs() == gap).count();
     !off.is_empty() && row * 10 >= off.len() * 9
 }
 
-// Where all icons belong after some of them were dropped: only these move,
-// and the ones that stand in their way step aside to the nearest free place
+// After a drop only those move,
+// others step aside
 fn drop_at(from: &[Spot], picked: &[usize], by: (i32, i32), areas: &[RECT], gap: (i32, i32)) -> Vec<(i32, i32)> {
     let mut to: Vec<(i32, i32)> = from.iter().map(|p| (p.1, p.2)).collect();
     let screen = |x: i32, y: i32| {
         let far = |a: &RECT| (a.left - x).max(x - a.right + 1).max(0) + (a.top - y).max(y - a.bottom + 1).max(0);
         areas.iter().min_by_key(|a| far(a)).copied().unwrap_or_default()
     };
-    // the grid starts a bit inside of the screen
     let Some(&(x, y)) = to.first() else { return to };
     let a = screen(x, y);
     let inner = ((x - a.left).rem_euclid(gap.0), (y - a.top).rem_euclid(gap.1));
@@ -283,7 +276,6 @@ fn drop_at(from: &[Spot], picked: &[usize], by: (i32, i32), areas: &[RECT], gap:
         let free = |r: &i32| !taken.contains_key(&cell(&a, c, *r));
         let (up, down) = ((0..r).rev().find(free), (r + 1..rows).find(free));
         let step = if up.is_some_and(|u| down.is_none_or(|d| r - u < d - r)) { -1 } else { 1 };
-        // each one that is in the way takes the next place
         let mut who = i;
         for _ in 0..cols * rows {
             let p = cell(&a, c, r);
@@ -334,7 +326,7 @@ pub fn held(k: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(k.0 as i32) < 0 }
 }
 unsafe extern "system" fn on_event(_: HWINEVENTHOOK, e: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) {
-    // this runs inside of GetMessage, which goes on waiting
+    // runs inside GetMessage
     let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), WM_NULL, WPARAM(0), LPARAM(0)) };
     if h == still::list() {
         match e {
@@ -347,7 +339,7 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, e: u32, h: HWND, _: i32, _:
             _ => {}
         }
     } else if matches!(e, EVENT_SYSTEM_CAPTURESTART | EVENT_SYSTEM_CAPTUREEND) && class(h) == "CLIPBRDWNDCLASS" {
-        // the window that has the mouse while something is dragged
+        // window that has the mouse
         NEWS.with_borrow_mut(|n| n.push(if e == EVENT_SYSTEM_CAPTURESTART { News::Drag } else { News::Drop(cursor()) }));
     }
 }
@@ -374,7 +366,6 @@ impl Drop for Hooks {
     }
 }
 
-// the screens as the list counts them, in the order it has them
 fn screens(h: HWND, areas: &[RECT], work: bool) -> Vec<RECT> {
     let mut o = RECT::default();
     unsafe {
@@ -395,8 +386,7 @@ fn screens(h: HWND, areas: &[RECT], work: bool) -> Vec<RECT> {
         .collect()
 }
 
-// One line for every set of screens and icon width: "0,0,2560,1440; 75 99".
-// A game that changes the size of the screen must not spoil the gap of the normal one
+// "0,0,2560,1440; 75 99" per set of screens
 fn known(text: &str, key: &str) -> Option<i32> {
     text.lines().find_map(|l| l.strip_prefix(key)?.trim().parse().ok())
 }
@@ -404,16 +394,14 @@ fn known(text: &str, key: &str) -> Option<i32> {
 pub struct Desktop {
     list: Option<List>,
     text: String,
-    // where the icons were when all was well, for every set of screens
+    // saved places per set of screens
     was: HashMap<String, Vec<Spot>>,
     key: String,
-    // look often until then, Explorer lays them out a few times after signing in
+    // check often after sign-in
     busy: Instant,
-    // icons still have to go to their places
     put: u32,
     read: Instant,
     gave_up: Option<Instant>,
-    // the places we have are the real ones
     sure: bool,
     // what Explorer shows, and since when
     still: (Vec<Spot>, Instant),
@@ -433,7 +421,7 @@ impl Desktop {
         Self { list: None, text: std::fs::read_to_string(file()).unwrap_or_default(), was: HashMap::new(), key: String::new(), busy: t, put: 0, read: t, gave_up: None, sure: false, still: (vec![], t), front: false, fresh: true, hooks: Hooks(vec![]), drag: None, placed: t }
     }
 
-    // looks once, and says how long to wait until the next time
+    // returns the wait until next time
     pub fn look(&mut self) -> Duration {
         if !self.list.as_ref().is_some_and(|l| unsafe { IsWindow(Some(l.h)) }.as_bool()) {
             self.list = List::open();
@@ -441,7 +429,7 @@ impl Desktop {
             self.hooks = Hooks(vec![]);
             if let Some(l) = &self.list {
                 self.hooks = Hooks::new(l.h);
-                // Explorer just started: what we wrote down is right. Else somebody may have moved icons without us
+                // after a restart our list is right
                 if std::mem::take(&mut self.fresh) {
                     self.was = load(l.age() < 180);
                     self.sure = !self.was.is_empty();
@@ -460,7 +448,6 @@ impl Desktop {
             // no picture, nothing to watch
             hold(|b| b.watch = b.watch.filter(|_| b.busy()));
         }
-        // Explorer can show it once more while it starts
         if hold(|b| b.hid) && seen(still::list()) {
             let _ = unsafe { ShowWindowAsync(still::list(), SW_HIDE) };
         }
@@ -488,7 +475,6 @@ impl Desktop {
         Duration::from_millis(if self.put > 0 || self.busy > Instant::now() { 40 } else { 1000 })
     }
 
-    // shows the icons again once all are right
     fn held(&self) -> bool {
         let there = self.list.as_ref().and_then(|l| l.ask(LVM_GETITEMCOUNT, 0, 0)).unwrap_or(0);
         let all = self.was.get(&self.key).is_none_or(|w| there + 5 >= w.len());
@@ -497,11 +483,9 @@ impl Desktop {
             if !b.busy() || b.hid && there == 0 && !long {
                 return b.busy();
             }
-            // it may have begun while we looked at the icons
             if b.wait() {
                 return true;
             }
-            // the last ones that were moved have to be painted too
             let good = self.put == 0 && self.placed.elapsed().as_millis() >= 100 && b.quiet(if there == 0 { 1200 } else if all { 60 } else { 300 });
             if b.hid {
                 if good || long {
@@ -526,7 +510,7 @@ impl Desktop {
         })
     }
 
-    // what happened since the last time, true = look at the icons now
+    // true = check now
     fn news(&mut self) -> bool {
         let mut look = false;
         for n in NEWS.take() {
@@ -549,7 +533,7 @@ impl Desktop {
     fn dragged(&self) -> Option<Drag> {
         let l = self.list.as_ref()?;
         let other = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_LBUTTON } else { VK_RBUTTON };
-        // the right button asks what to do first
+        // right button asks first
         if l.grid()? != (true, true) || held(other) || self.put > 0 || !self.sure {
             return None;
         }
@@ -558,7 +542,6 @@ impl Desktop {
     fn dropped(&mut self, d: Drag, up: POINT) -> Option<()> {
         let l = self.list.as_ref()?;
         let keep = held(VK_ESCAPE) || held(VK_CONTROL) || held(VK_MENU) || unsafe { WindowFromPoint(up) } != l.h;
-        // nobody has to see how they jump down and up again
         l.ask(WM_SETREDRAW, 0, 0);
         let to = l.after(&d, up, keep);
         let ok = to.as_ref().and_then(|to| l.place(to));
@@ -568,7 +551,6 @@ impl Desktop {
         ok?;
         self.was.insert(self.key.clone(), l.places()?);
         save(&self.was, false);
-        // it may do it again a moment later
         self.put = 3;
         self.busy = self.busy.max(Instant::now() + Duration::from_millis(600));
         Some(())
@@ -581,7 +563,6 @@ impl Desktop {
         let want = screens(l.h, &areas, false);
         if n == 0 {
             self.busy = self.busy.max(Instant::now() + Duration::from_secs(1));
-            // icons that come in later have to fit
             if !self.was.is_empty() && areas != want {
                 l.set_areas(&want);
             }
@@ -595,7 +576,7 @@ impl Desktop {
             self.key = key.clone();
             self.still = (vec![], Instant::now());
         }
-        // Nothing written down yet, so Explorer's own layout is right. Let it finish before we touch anything
+        // nothing saved yet, let Explorer finish
         if !self.sure && !self.was.contains_key(&key) {
             self.busy = self.busy.max(Instant::now() + Duration::from_secs(1));
             if self.read.elapsed().as_millis() > 150 {
@@ -625,7 +606,7 @@ impl Desktop {
         if areas != want {
             still::ask();
         }
-        // first the room, else the lowest row doesn't fit
+        // room first
         if areas != want {
             l.set_areas(&want);
             gap = l.gap()?;
@@ -653,7 +634,7 @@ impl Desktop {
         if other && self.busy > Instant::now() {
             self.put = self.put.max(3);
         }
-        // icons only move while somebody uses the desktop, or when one comes or goes
+        // only while the desktop is used
         let f = unsafe { GetForegroundWindow() };
         let front = f.is_invalid() || matches!(class(f).as_str(), "Progman" | "WorkerW");
         let used = front || std::mem::replace(&mut self.front, front);
@@ -693,7 +674,7 @@ impl Desktop {
             }
         }
         self.put = 0;
-        // half of them on another grid is nothing to remember
+        // don't save a half moved grid
         if on == Some(good) {
             let first = !std::mem::replace(&mut self.sure, true);
             if first || self.was.get(&self.key) != Some(&now) {
@@ -705,7 +686,7 @@ impl Desktop {
     }
 }
 
-// Explorer only ever shifts the gap by a few pixels, more means that somebody chose another size
+// a big change comes from the user
 fn near(now: i32, was: i32) -> bool {
     (now - was).abs() <= was / 8
 }
@@ -721,7 +702,7 @@ fn save(all: &HashMap<String, Vec<Spot>>, closed: bool) {
         t += &format!("={k}\n");
         v.iter().for_each(|(n, x, y)| t += &format!("{x} {y} {n}\n"));
     }
-    // a power cut must not leave half a file
+    // no half files
     let new = places_file().with_extension("new");
     if std::fs::write(&new, t).is_ok() {
         let _ = std::fs::rename(new, places_file());
@@ -744,7 +725,6 @@ fn read(t: &str) -> HashMap<String, Vec<Spot>> {
 fn load(signed_in: bool) -> HashMap<String, Vec<Spot>> {
     let t = std::fs::read_to_string(places_file()).unwrap_or_default();
     let new = std::fs::metadata(places_file()).and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).is_some_and(|e| e.as_secs() < 60);
-    // closed on purpose: only good for a quick restart
     if new || signed_in && t.lines().next() != Some(CLOSED) {
         read(&t)
     } else {
@@ -752,7 +732,7 @@ fn load(signed_in: bool) -> HashMap<String, Vec<Spot>> {
     }
 }
 
-// Explorer can be busy for a while after signing in, so all this has its own thread
+// Explorer can be slow, so own thread
 static KEEPER: Mutex<Option<(mpsc::Sender<()>, std::thread::JoinHandle<()>)>> = Mutex::new(None);
 
 pub fn keep() {
@@ -766,7 +746,7 @@ pub fn keep() {
                 let left = next.saturating_duration_since(Instant::now()).as_millis() as u32;
                 let mut m = MSG::default();
                 unsafe {
-                    // MsgWaitForMultipleObjects sleeps on when Explorer has news, GetMessage doesn't
+                    // GetMessage doesn't wake up here
                     let t = SetTimer(None, 0, left.max(1), None);
                     let _ = GetMessageW(&mut m, None, 0, 0);
                     let _ = KillTimer(None, t);
@@ -812,7 +792,7 @@ fn no_icons() -> bool {
     let _ = unsafe { RegGetValueW(HKEY_CURRENT_USER, k, w!("HideIcons"), RRF_RT_REG_DWORD, None, Some(&mut off as *mut _ as _), Some(&mut n)) };
     off != 0
 }
-// they are hidden for a moment after signing in. If the bar dies right then, somebody has to bring them back
+// show them again if the bar died
 fn show(l: &List) {
     if !seen(l.h) && !no_icons() {
         let _ = unsafe { ShowWindowAsync(l.h, SW_SHOWNA) };
@@ -824,7 +804,6 @@ pub fn show_icons() {
     }
 }
 
-// the Windows taskbar is back and needs its strip again
 pub fn give_back() {
     leave();
     if let Ok(t) = std::fs::read_to_string(places_file()) {
@@ -854,7 +833,6 @@ mod tests {
     #[test]
     fn a_full_column_comes_back() {
         let was: Vec<Spot> = [("a", 0, 2), ("b", 0, 101), ("a", 0, 200), ("c", 75, 2)].map(|(n, x, y)| (n.into(), x, y)).into();
-        // in another order, everything pushed along, one new
         let now: Vec<Spot> = [("c", 75, 101), ("a", 0, 101), ("new", 75, 200), ("b", 0, 2), ("a", 75, 2)].map(|(n, x, y)| (n.into(), x, y)).into();
         assert_eq!(home(now, &was), [(75, 2), (0, 2), (75, 200), (0, 101), (0, 200)]);
     }
@@ -887,13 +865,11 @@ mod tests {
         assert_eq!(go(&[4], (9, 80)), [at(0, 4), at(0, 5), at(0, 6), at(1, 5), at(1, 14)]);
         // not below the last row
         assert_eq!(go(&[4], (0, 900))[4], at(1, 14));
-        // on another one: that goes up, where it is free
         assert_eq!(go(&[3], (-75, -94)), [at(0, 3), at(0, 5), at(0, 6), at(0, 4), at(1, 13)]);
         // or down, and the next too
         assert_eq!(go(&[3], (-75, 0)), [at(0, 4), at(0, 6), at(0, 7), at(0, 5), at(1, 13)]);
         // a free place right above is nearer
         assert_eq!(go(&[0], (0, 94)), [at(0, 5), at(0, 4), at(0, 6), at(1, 5), at(1, 13)]);
-        // two of them, over the place of one of them
         assert_eq!(go(&[0, 1], (0, 94)), [at(0, 5), at(0, 6), at(0, 7), at(1, 5), at(1, 13)]);
         // to the other screen
         assert_eq!(go(&[0], (-2560, 0))[0], (13, at(0, 4).1));

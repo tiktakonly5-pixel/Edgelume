@@ -1,4 +1,4 @@
-// Live pictures of other windows, with round corners
+// Live previews of windows
 use crate::{geom::*, gfx::*};
 use std::{ffi::c_void, sync::OnceLock};
 use windows::{
@@ -11,7 +11,7 @@ use windows::{
     },
 };
 
-// Windows can hand out the picture as a layer, its own Alt + Tab is made with this
+// same as the Windows Alt + Tab
 type Make = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PROPERTIES, *mut c_void, *mut *mut c_void, *mut isize) -> HRESULT;
 
 // without this one it refuses every change
@@ -26,7 +26,6 @@ fn maker() -> Option<Make> {
 }
 
 struct Layer {
-    // offset, corners and opacity are on the outer one
     out: IDCompositionVisual2,
     clip: IDCompositionRectangleClip,
 }
@@ -42,8 +41,8 @@ struct One {
 #[derive(Default)]
 pub struct Thumbs(Vec<One>);
 
-// The part of a window people see: left, top, right, bottom inside of it, also while it is minimized.
-// Around it is an invisible edge to grab the window by
+// Visible part of a window,
+// without the invisible edge
 fn part(h: HWND) -> RECT {
     let (mut w, mut e) = (RECT::default(), RECT::default());
     unsafe {
@@ -92,7 +91,6 @@ impl Thumbs {
                 out.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT).ok()?;
                 out.AddVisual(&inner, false, None).ok()?;
                 out.SetClip(&clip).ok()?;
-                // false and no other layer = on top of everything
                 root.AddVisual(&out, false, None).ok()?;
                 Some(one(id, Some(Layer { out, clip })))
             })();
@@ -100,7 +98,6 @@ impl Thumbs {
         }
     }
 
-    // area = where it goes, view = nothing outside of it is seen, both in real pixels
     #[allow(clippy::too_many_arguments)]
     pub fn put(&mut self, s: &Surface, dest: HWND, src: isize, area: R, view: R, rad: f32, alpha: f32) {
         if crate::unseen() {
@@ -120,7 +117,6 @@ impl Thumbs {
             let from = part(HWND(src as _));
             let (x, y) = (area.x.round(), area.y.round());
             let (w, h) = ((area.r().round() - x).max(1.0), (area.b().round() - y).max(1.0));
-            // what is left of it inside the view: left, top, right, bottom
             let cut = [view.x.max(x) - x, view.y.max(y) - y, view.r().min(x + w) - x, view.b().min(y + h) - y];
             let now = [x, y, w, h, cut[0] + cut[2] * 3.0, cut[1] + cut[3] * 3.0, alpha, rad, from.right as f32, from.bottom as f32];
             if now == t.was {
@@ -151,14 +147,13 @@ impl Thumbs {
         }
     }
 
-    // Keep the crop from before the window minimized.
+    // Keep the old crop
     pub fn keep(&mut self, src: isize) {
         if let Some(t) = self.0.iter_mut().find(|t| t.src == src) {
             t.seen = true;
         }
     }
 
-    // after every frame: pictures that were not drawn go away
     pub fn end(&mut self, s: &Surface) {
         if self.0.is_empty() {
             return;

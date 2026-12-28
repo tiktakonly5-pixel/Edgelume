@@ -1,4 +1,4 @@
-// Looks for a newer version on GitHub: after signing in, every 30 minutes, and when somebody is back at the PC
+// Looks for a new version on GitHub
 use crate::{ai::{self, unix}, live, toast::{self, Do}};
 use serde_json::Value;
 use std::{
@@ -10,11 +10,11 @@ use windows::Win32::{Foundation::ERROR_SUCCESS, Storage::Packaging::Appx::GetCur
 
 const REPO: &str = "tiktakonly5-pixel/Edgelume";
 const EVERY: u64 = 30 * 60;
-// the same version again when somebody comes back, but not each time
+// remind again after 4 hours
 const AGAIN: u64 = 4 * 3600;
 // seconds it stays on the screen
 pub const STAYS: f32 = 10.0;
-// a new version is on GitHub first, the Store checks it for some days
+// the Store is some days behind
 const STORE: i64 = 3 * 86400;
 
 static BACK: AtomicBool = AtomicBool::new(false);
@@ -25,14 +25,14 @@ fn test(name: &str) -> Option<String> {
     if cfg!(debug_assertions) { std::env::var(name).ok() } else { None }
 }
 
-// the name Windows gave our package. Only there when it was installed from the Store
+// only set for the Store version
 pub fn store() -> Option<String> {
     let (mut b, mut n) = ([0u16; 256], 256u32);
     let ok = unsafe { GetCurrentPackageFamilyName(&mut n, Some(windows::core::PWSTR(b.as_mut_ptr()))) } == ERROR_SUCCESS;
     ok.then(|| String::from_utf16_lossy(&b[..(n as usize).saturating_sub(1)])).or_else(|| test("EDGELUME_FAMILY"))
 }
 
-// "v1.2.0" is newer than "1.2.0-beta.3", that one is newer than "1.2.0-beta.2"
+// 1.2.0 > 1.2.0-beta.3 > 1.2.0-beta.2
 type Ver = ([u32; 4], bool, u32);
 fn version(s: &str) -> Option<Ver> {
     let s = &s[s.find(|c: char| c.is_ascii_digit())?..];
@@ -46,7 +46,7 @@ fn version(s: &str) -> Option<Ver> {
     Some((v, rest.is_empty(), n))
 }
 
-// the newest one in the list from GitHub that is newer than ours: its name and page
+// name and page of the newest one
 fn newer(list: &Value, ours: &str, store: bool, now: i64) -> Option<(String, String)> {
     let ours = version(ours)?;
     let r = list.as_array()?.iter().filter(|r| r["draft"] != true);
@@ -58,12 +58,12 @@ fn newer(list: &Value, ours: &str, store: bool, now: i64) -> Option<(String, Str
     (v > ours).then(|| (tag[tag.find(|c: char| c.is_ascii_digit()).unwrap_or(0)..].to_string(), page))
 }
 
-// where a click goes: back to where this copy came from
+// back to where it came from
 fn place(store: Option<&str>, page: String) -> String {
     store.map(|f| format!("ms-windows-store://pdp/?PFN={f}")).unwrap_or(page)
 }
 
-// a game or a film is on the whole screen, or nobody is there
+// full screen or away
 fn busy() -> bool {
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| [QUNS_NOT_PRESENT, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&s))
 }

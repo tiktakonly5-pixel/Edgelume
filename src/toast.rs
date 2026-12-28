@@ -1,5 +1,5 @@
-// Notifications. Windows still makes them, but its banner stays invisible and ours shows the same.
-// What is clicked on ours is pressed on the one from Windows, so every program gets its answer as usual
+// Notifications. The Windows banner is hidden, ours is shown.
+// A click on ours presses the real one
 use crate::{apps, config, live, pics, wallpaper::*};
 use std::{
     cell::Cell,
@@ -52,9 +52,7 @@ pub enum Part {
     Text(String, Look),
     // its address, round, small as it is
     Pic(String, bool, bool),
-    // how wide each column is, and what is in it
     Cols(Vec<(f32, Vec<Part>)>),
-    // none = nobody knows how long it takes
     Progress { title: String, value: Option<f32>, right: String, left: String },
 }
 
@@ -74,7 +72,6 @@ pub struct Button {
     pub pic: String,
     pub args: String,
     pub how: String,
-    // number of the input it stands next to
     pub at: Option<usize>,
     // 1 = green, 2 = red
     pub tone: u8,
@@ -183,7 +180,6 @@ fn xml(s: &str) -> Option<Node> {
             let n = open.pop()?;
             open.last_mut()?.kids.push(n);
         } else {
-            // the end of a tag, not one inside of quotes
             let mut quote = None;
             let end = rest.char_indices().find(|(_, c)| {
                 match quote {
@@ -220,7 +216,7 @@ fn xml(s: &str) -> Option<Node> {
     (!root.kids.is_empty()).then(|| root.kids.remove(0))
 }
 
-// {name} stands for a value that can change while the notification is there
+// {name} can change later
 fn fill(n: &mut Node, data: &HashMap<String, String>) {
     let put = |s: &mut String| {
         if let Some(v) = s.trim().strip_prefix('{').and_then(|v| v.strip_suffix('}')).and_then(|k| data.get(k)) {
@@ -272,13 +268,11 @@ fn columns(g: &Node, at: &dyn Fn(&str) -> String) -> Part {
     Part::Cols(cols.collect())
 }
 
-// at = turns the address of a picture into something that can be loaded
 fn toast(root: &Node, at: &dyn Fn(&str) -> String) -> Option<Toast> {
     if root.name != "toast" {
         return None;
     }
     let v = root.kid("visual")?;
-    // old kinds have other names, the newest one wins
     let b = v.kids.iter().filter(|k| k.name == "binding").max_by_key(|k| k.get("template") == "ToastGeneric")?;
     let mut t = Toast { launch: root.get("launch").into(), how: root.get("activationtype").to_lowercase(), long: root.get("duration") == "long", ..Default::default() };
     let old = b.get("template") != "ToastGeneric";
@@ -328,7 +322,6 @@ fn toast(root: &Node, at: &dyn Fn(&str) -> String) -> Option<Toast> {
         for k in a.kids.iter().filter(|k| k.name == "action") {
             let pic = Some(k.get("imageuri")).filter(|s| !s.is_empty()).map(at).unwrap_or_default();
             let to = k.get("hint-inputid");
-            // for snoozing it only says how long, the button stays below
             let how = k.get("activationtype").to_lowercase();
             let b = Button {
                 label: k.get("content").into(),
@@ -348,7 +341,6 @@ fn toast(root: &Node, at: &dyn Fn(&str) -> String) -> Option<Toast> {
     t.kind = match root.get("scenario").to_lowercase().as_str() {
         "alarm" => Kind::Alarm,
         "incomingcall" => Kind::Call,
-        // Windows shows it like any other when there is nothing to press
         "reminder" if !t.buttons.is_empty() => Kind::Reminder,
         _ => Kind::Normal,
     };
@@ -357,7 +349,7 @@ fn toast(root: &Node, at: &dyn Fn(&str) -> String) -> Option<Toast> {
 
 // ---- pictures ----
 
-// where a picture is on this PC or in the web, empty = nowhere we want to go
+// empty = don't load
 fn address(src: &str, aumid: &str) -> String {
     let s = src.trim();
     let low = s.to_lowercase();
@@ -408,14 +400,13 @@ fn address(src: &str, aumid: &str) -> String {
     } else {
         return String::new();
     };
-    // only files on this PC, nothing from the network
+    // local files only
     if path.as_bytes().get(1) != Some(&b':') || path.contains("..") {
         return String::new();
     }
     if std::path::Path::new(&path).is_file() { path } else { scaled(&path).unwrap_or_default() }
 }
 
-// store apps keep a picture in several sizes: logo.scale-200.png
 fn scaled(path: &str) -> Option<String> {
     let p = std::path::Path::new(path);
     let (stem, ext) = (p.file_stem()?.to_string_lossy().to_lowercase() + ".", ".".to_string() + &p.extension()?.to_string_lossy().to_lowercase());
@@ -448,7 +439,6 @@ fn folder(family: &str) -> Option<String> {
     }
 }
 
-// the last few pictures, programs often write new ones into the same file
 static PICS: Mutex<Vec<(String, Option<Arc<Rgba>>)>> = Mutex::new(vec![]);
 
 pub fn forget() {
@@ -490,7 +480,7 @@ fn later(at: String) {
         }
     });
 }
-// before a banner shows up: files are read at once, the web may take longer
+// files now, web later
 fn fetch(t: &Toast) {
     let mut v: Vec<&String> = vec![&t.hero, &t.logo, &t.icon];
     v.extend(t.buttons.iter().map(|b| &b.pic));
@@ -548,7 +538,7 @@ impl Drop for Db {
     }
 }
 impl Db {
-    // only for reading, nothing is ever changed in there
+    // read only
     fn open() -> Option<Db> {
         let l = lite()?;
         let path = format!("{}\\Microsoft\\Windows\\Notifications\\wpndatabase.db\0", std::env::var("LOCALAPPDATA").ok()?);
@@ -630,7 +620,6 @@ fn who(aumid: &str) -> (String, String) {
         CoTaskMemFree(Some(p.0 as _));
         s
     };
-    // without any name: the last part of its id
     let last = || aumid.rsplit(['\\', '!', '/']).next().unwrap_or(aumid).trim_end_matches(".exe").to_string();
     let v = (shell().or_else(|| get("DisplayName")).unwrap_or_else(last), if item(aumid).is_some() { String::new() } else { get("IconUri").map(|s| address(&s, aumid)).unwrap_or_default() });
     KNOWN.lock().unwrap().get_or_insert_with(HashMap::new).insert(aumid.into(), v.clone());
@@ -639,7 +628,7 @@ fn who(aumid: &str) -> (String, String) {
 
 // ---- the banner from Windows ----
 
-// Windows draws nothing of it, and clicks go through
+// invisible, clicks go through
 const VEIL: i32 = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as i32;
 
 fn veil(h: HWND, on: bool) {
@@ -659,7 +648,7 @@ fn away(h: HWND) -> bool {
     unsafe { DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut _ as _, 4).is_err() || c != 0 }
 }
 
-// the name of its window is in the language of the PC, so it is learned from the first one
+// the window name depends on the language
 fn file(n: &str) -> std::path::PathBuf {
     config::dir().join(n)
 }
@@ -687,7 +676,7 @@ fn from_shell(h: HWND) -> bool {
     apps::of_process(pid).is_some_and(|p| p.1.to_lowercase().ends_with("\\shellexperiencehost.exe"))
 }
 
-// How long Windows leaves a banner there. Ours counts by itself and waits for the mouse, so its one must not leave first
+// Keep the Windows one longer than ours
 const LONG: u32 = 300;
 fn stay() -> u32 {
     let mut v = 5u32;
@@ -702,7 +691,6 @@ fn set_stay(v: u32) {
     }
 }
 static SECONDS: AtomicU32 = AtomicU32::new(5);
-// seconds a normal and a long one stay, as set in Windows
 pub fn life(long: bool) -> f32 {
     let s = SECONDS.load(Relaxed) as f32;
     if long { s.max(25.0) } else { s + 2.0 }
@@ -716,7 +704,7 @@ fn begin() {
     set_stay(LONG);
 }
 
-// Windows shows its own banners again. The guard calls this too when the bar has died
+// also used by the guard after a crash
 pub fn restore() {
     if let Ok(s) = std::fs::read_to_string(file("windows-notes.txt")) {
         set_stay(s.trim().parse().unwrap_or(5));
@@ -759,7 +747,6 @@ impl Reader {
     fn new() -> Result<Reader> {
         unsafe {
             let ua: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
-            // Windows can be busy, but we don't wait forever
             if let Ok(u) = ua.cast::<IUIAutomation2>() {
                 let _ = u.SetConnectionTimeout(1500);
                 let _ = u.SetTransactionTimeout(1500);
@@ -782,7 +769,6 @@ impl Reader {
         let i = v.iter().position(|i| i.id.ends_with("ToastView"))?;
         let (view, name) = (v[i].el.clone(), v[i].name.clone());
         v.drain(..=i);
-        // a second one below belongs to somebody else
         if let Some(n) = v.iter().position(|i| i.id.ends_with("ToastView")) {
             v.truncate(n);
         }
@@ -792,7 +778,6 @@ impl Reader {
 
 fn press(e: &IUIAutomationElement) -> bool {
     unsafe {
-        // the program that gets the answer may come to the front
         let _ = AllowSetForegroundWindow(ASFW_ANY);
         e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).and_then(|p| p.Invoke()).is_ok()
     }
@@ -802,7 +787,6 @@ fn same(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
 }
 
-// finds the notification in the list that belongs to the banner
 fn match_up(s: &Seen, list: Vec<Toast>, shown: &[u32]) -> Toast {
     let (head, body) = (s.text("TitleText"), s.text("MessageText"));
     let fits = |t: &Toast| {
@@ -811,7 +795,6 @@ fn match_up(s: &Seen, list: Vec<Toast>, shown: &[u32]) -> Toast {
         same(w.first().unwrap_or(&""), &head) && (body.is_empty() || rest.is_empty() || same(&rest, &body))
     };
     let mut v: Vec<Toast> = list.into_iter().filter(fits).collect();
-    // they come one after the other, so it is the oldest that wasn't there yet
     let new = v.iter().rposition(|t| !shown.contains(&t.id)).unwrap_or(0);
     let mut t = if new < v.len() { v.swap_remove(new) } else { from_banner(s) };
     let app = s.text("SenderName");
@@ -821,7 +804,6 @@ fn match_up(s: &Seen, list: Vec<Toast>, shown: &[u32]) -> Toast {
     if t.via.is_empty() {
         t.via = s.text("AttributionText");
     }
-    // Windows has its own words for some buttons, like Snooze
     let names: Vec<&str> = s.of("VerbButton").map(|i| i.name.as_str()).collect();
     for (b, n) in t.buttons.iter_mut().filter(|b| b.at.is_none()).zip(names) {
         if b.label.is_empty() && b.pic.is_empty() {
@@ -831,7 +813,6 @@ fn match_up(s: &Seen, list: Vec<Toast>, shown: &[u32]) -> Toast {
     t
 }
 
-// Only what the banner itself shows, for the ones that are not in the list
 fn from_banner(s: &Seen) -> Toast {
     let mut t = Toast { at: now(), ..Default::default() };
     for (id, l) in [("TitleText", Look { size: 13.5, weight: 600, most: 2, ..Default::default() }), ("MessageText", Look { size: 12.5, weight: 500, dim: true, most: 6, ..Default::default() })] {
@@ -859,7 +840,7 @@ fn now() -> u64 {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Do {
     Body,
-    // number of the button, and what was typed and chosen: one text for every input
+    // button, and all inputs
     Press(usize, Vec<String>),
     // goes to the list of notifications
     Away,
@@ -882,7 +863,6 @@ static ORDERS: Mutex<Vec<(u64, Do)>> = Mutex::new(vec![]);
 static LIST: Mutex<Option<Arc<Vec<Toast>>>> = Mutex::new(None);
 static ON: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
-// the open panel wants to know at once
 static OPEN: crate::panel::Watch = crate::panel::Watch::new();
 
 pub fn looking() {
@@ -898,7 +878,6 @@ pub fn beat() -> f32 {
     FROM.get_or_init(Instant::now).elapsed().as_secs_f32()
 }
 
-// notifications of our own: reminders, breaks, websites that are down
 static OWN: Mutex<Vec<Toast>> = Mutex::new(vec![]);
 static RING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -907,7 +886,7 @@ pub fn ring() -> bool {
     RING.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
-// stays = until somebody answers. The tag says who gets the answer
+// stays = until answered, tag = who gets the answer
 pub fn say(title: &str, text: &str, buttons: &[&str], tag: &str, stays: bool) {
     let look = |size, weight, dim, most| Look { size, weight, dim, most, ..Default::default() };
     let t = Toast {
@@ -930,7 +909,6 @@ pub fn next_own() -> Option<Toast> {
 pub fn has_own() -> bool {
     !OWN.lock().unwrap().is_empty()
 }
-// what the user did with one of them
 pub fn answered(tag: &str, d: &Do) {
     if crate::dry(&format!("answer {tag} {d:?}")) {
         return;
@@ -997,7 +975,6 @@ pub fn wake() {
     }
 }
 
-// on = ours instead of the ones from Windows
 pub fn run(on: bool) {
     let on = on && !crate::testing();
     if ON.swap(on, Relaxed) == on && THREAD.load(Relaxed) != 0 {
@@ -1021,7 +998,7 @@ pub fn run(on: bool) {
 thread_local!(static CAME: Cell<bool> = const { Cell::new(false) });
 thread_local!(static NAME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
 
-// Windows says that a window shows up. The faster it is made invisible, the better
+// hide it fast
 unsafe extern "system" fn on_cloak(_: HWINEVENTHOOK, _: u32, h: HWND, what: i32, _: i32, _: u32, _: u32) {
     if what == 0 && ON.load(Relaxed) && apps::class(h) == "Windows.UI.Core.CoreWindow" {
         if NAME.with_borrow(|n| *n == apps::title(h)) {
@@ -1066,10 +1043,8 @@ struct Banner {
     on: bool,
     h: HWND,
     seen: Option<Seen>,
-    // the ones that were on the screen already
     shown: Vec<u32>,
     n: u64,
-    // since when nothing can be read from it
     bad: Option<Instant>,
     looked: Instant,
     db: Option<Db>,
@@ -1092,7 +1067,6 @@ impl Banner {
                     self.h = h;
                     veil(h, true);
                 }
-                // what is in the list already doesn't come again
                 if let Some(d) = Db::open() {
                     self.shown = d.ask::<1>("SELECT Id FROM Notification WHERE Type = 'toast'").into_iter().filter_map(|[i]| i.parse().ok()).collect();
                 }
@@ -1124,7 +1098,6 @@ impl Banner {
         self.read();
     }
 
-    // which of the windows that just showed up is the banner
     fn find(&mut self) {
         let name = NAME.with_borrow(|n| n.clone());
         for h in windows(BANNER) {
@@ -1152,7 +1125,6 @@ impl Banner {
     }
 
     fn read(&mut self) {
-        // the same one as before, and nothing on it has changed
         if let Some(s) = &self.seen {
             if self.looked.elapsed().as_millis() < 200 {
                 return;
@@ -1166,7 +1138,7 @@ impl Banner {
             if self.seen.is_some() {
                 self.gone();
             }
-            // can't be read for a while: better the one from Windows than none
+            // can't read it, show the Windows one
             let bad = *self.bad.get_or_insert_with(Instant::now);
             if bad.elapsed().as_millis() > 1500 {
                 veil(self.h, false);
@@ -1177,7 +1149,7 @@ impl Banner {
         let was = NOW.lock().unwrap().clone();
         let still = self.seen.as_ref().is_some_and(|o| unsafe { self.r.ua.CompareElements(&o.view, &s.view) }.is_ok_and(|b| b.as_bool()));
         let mut list = Db::open().map(|d| d.toasts(40)).unwrap_or_default();
-        // it is on the banner before it is in the list
+        // the list is a bit late
         if !still && !list.iter().any(|t| !self.shown.contains(&t.id)) {
             std::thread::sleep(Duration::from_millis(60));
             list = Db::open().map(|d| d.toasts(40)).unwrap_or_default();
@@ -1193,7 +1165,6 @@ impl Banner {
             }
         }
         fetch(&t);
-        // a newer version of the same one changes in place
         let update = was.as_ref().filter(|w| still || !t.tag.is_empty() && w.t.tag == t.tag && w.t.aumid == t.aumid);
         let next = match update {
             Some(w) if *w.t == t => return,
@@ -1236,7 +1207,6 @@ impl Banner {
         }
     }
 
-    // puts the answers into the fields of the real one
     fn type_in(&self, t: &Toast, typed: &[String]) {
         let Some(s) = &self.seen else { return };
         let mut edits = s.list.iter().filter(|i| i.kind == UIA_EditControlTypeId.0);
@@ -1263,7 +1233,6 @@ impl Banner {
             let i = (0..v.Length().ok()?).filter_map(|i| v.GetElement(i).ok()).filter(|i| i.CachedControlType().is_ok_and(|c| c == UIA_ListItemControlTypeId)).nth(n)?;
             i.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).ok()?.Select().ok()
         };
-        // the list is only there once it was open
         if pick().is_none() {
             if let Some(o) = &open {
                 let _ = o.Expand();
@@ -1274,7 +1243,6 @@ impl Banner {
         }
     }
 
-    // the menu of the banner is a small window of its own. none = its entry that turns the program off
     fn menu(&self, label: Option<&str>) {
         let Some(gear) = self.seen.as_ref().and_then(|s| s.of("SettingsButton").next()) else { return };
         if !press(&gear.el) {
@@ -1286,7 +1254,6 @@ impl Banner {
                 let v = self.r.parts(h).unwrap_or_default();
                 let v: Vec<&Item> = v.iter().filter(|i| i.kind == UIA_MenuItemControlTypeId.0).collect();
                 let hit = match label {
-                    // the entries from Windows have an id, the ones of the program don't
                     Some(l) => v.iter().find(|i| i.id.is_empty() && same(&i.name, l)),
                     None => v.iter().find(|i| i.id == "TurnOffNotificationsMenuItem"),
                 };
@@ -1307,7 +1274,6 @@ impl Banner {
         }
     }
 
-    // looks for changes in the list of Windows
     fn news(&mut self) {
         if self.db.is_none() {
             (self.db, self.ver) = (Db::open(), String::new());
@@ -1328,7 +1294,7 @@ impl Banner {
     }
 }
 
-// Windows takes the keyboard for its banner and leaves it on the desktop afterwards
+// give the keyboard back
 fn give_back(front: HWND) {
     if front.is_invalid() || from_shell(front) {
         return;
@@ -1391,7 +1357,6 @@ pub fn remove(ids: Vec<u32>) {
     });
 }
 
-// the program does what it would do after a click in the list of Windows
 pub fn open(t: &Toast) {
     if crate::dry("open notification") {
         return;
@@ -1412,7 +1377,6 @@ pub fn open(t: &Toast) {
     });
 }
 
-// desktop programs say which part of them wants to hear about clicks
 unsafe fn tell(aumid: &str, args: &str) -> bool {
     let key = PROPERTYKEY { fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 26 };
     let listed = text_of(HKEY_CURRENT_USER, &format!("Software\\Classes\\AppUserModelId\\{aumid}"), "CustomActivator").and_then(|s| CLSIDFromString(&HSTRING::from(s)).ok());
@@ -1446,7 +1410,7 @@ mod tests {
     }
     #[test]
     fn broken() {
-        // whatever a program sends, it must not end in a crash
+        // never crash on bad input
         for s in ["", "<", "<toast", "<toast>", "</toast>", "<toast a=>", "<toast a='1></toast>", "<toast/>", "<a>&#xffffffff;&;&amp</a>", "<toast><visual/></toast>", "text", "<é a=\"ü\">ö</é>", "<toast><visual><binding/></visual></toast>"] {
             let _ = xml(s).and_then(|n| toast(&n, &|s| address(s, "")));
         }
@@ -1457,7 +1421,7 @@ mod tests {
     }
     #[test]
     fn places() {
-        // nothing from other PCs, and nothing outside of the folder
+        // no network paths
         for s in ["file://server/share/a.png", "\\\\server\\a.png", "ms-appx:///a.png", "ms-appdata:///local/../../x.png", "javascript:1", "", "file:///"] {
             assert_eq!(address(s, "x!y"), "", "{s}");
         }

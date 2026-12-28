@@ -36,8 +36,7 @@ pub struct Theme {
     pub icons: Icons,
     pub bevel: bool,
     pub lines: bool,
-    // from here on it is filled in by custom.rs: all sizes and corners,
-    // the backgrounds of notifications, Alt + Tab and the settings
+    // filled in by custom.rs
     pub k: [f32; N],
     pub backs: [C; 3],
     pub dot: Option<C>,
@@ -46,12 +45,11 @@ pub struct Theme {
     pub own: u128,
     pub own_text: bool,
     pub tinted: bool,
-    // which face and which colours every widget wears, see faces.rs. tints: a colour of the user's own
+    // faces and colours, see faces.rs
     pub faces: [u8; crate::faces::SLOTS],
     pub coats: [u8; crate::faces::SLOTS],
     pub tints: [u32; crate::faces::SLOTS],
-    // how much of the wallpaper goes through the background of each one, in percent.
-    // solid: what is left of it, for the tile this theme is worn by
+    // opacity per widget, in percent
     pub sees: [u8; crate::faces::SLOTS],
     pub solid: f32,
 }
@@ -64,7 +62,7 @@ const LIQUID: Theme = Theme {
     glass: true,
     blur: 5.0,
     sat: 1.25,
-    // the wallpaper goes straight on behind the bar. Bent, it looks like it is in the wrong place
+    // bent looks shifted
     bend: 0.0,
     bar: (C::hexa(0x2c2c2e, 0.52), C::hexa(0x0b0b0c, 0.66)),
     edge: (C::w(0.36), C::w(0.58)),
@@ -361,7 +359,6 @@ pub fn find(id: &str) -> &'static Theme {
 }
 
 impl Theme {
-    // colours and sizes slide between themes, the rest switches halfway
     pub fn mix(&self, o: &Theme, t: f32) -> Theme {
         if t <= 0.0 {
             return *self;
@@ -409,7 +406,6 @@ impl Theme {
         }
     }
 
-    // the icon look, after the user's own choice
     pub fn look(&self, choice: &str) -> Icons {
         let ink = if self.light { (C::hex(0x18191b), C::hex(0xf4f4f5), 0.36) } else { (C::hex(0x2b2b2d), C::hex(0xfafafa), 0.62) };
         match choice {
@@ -457,7 +453,6 @@ pub fn recolor(px: &[u8], look: Icons) -> Vec<u8> {
         1.0
     };
     let (a, b) = (at(0.02), at(0.98));
-    // a plain white sign can't be seen on a light bar, and a black one not on a dark bar
     let shape = (n as usize) < px.len() / 4 * 8 / 10 && at(0.94) - at(0.06) < 0.2;
     let turn = shape && if light { a > 0.75 } else { at(0.94) < 0.25 };
     if turn {

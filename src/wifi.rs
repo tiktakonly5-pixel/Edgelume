@@ -1,4 +1,4 @@
-// The networks around, connecting to them, and VPNs
+// Wi-Fi and VPN
 use crate::{bar::*, geom::*, gfx::*, icons::*, live::*, panel::*, pops::*, theme::*, ui::*, widgets::*};
 use std::{
     os::windows::process::CommandExt,
@@ -32,7 +32,7 @@ pub struct Net {
     pub lock: Lock,
     pub auth: &'static str,
     pub cipher: &'static str,
-    // name of the saved profile, empty = never been there
+    // empty = new network
     pub saved: String,
     pub on: bool,
     ssid: Vec<u8>,
@@ -107,7 +107,7 @@ fn wide(s: &[u16]) -> String {
     String::from_utf16_lossy(&s[..s.iter().position(|c| *c == 0).unwrap_or(s.len())])
 }
 
-// the service tells what happens, on a thread of its own
+// on its own thread
 unsafe extern "system" fn news(d: *mut L2_NOTIFICATION_DATA, _: *mut core::ffi::c_void) {
     let d = &*d;
     let why = if matches!(d.NotificationCode, 10 | 11) && d.dwDataSize as usize >= std::mem::size_of::<WLAN_CONNECTION_NOTIFICATION_DATA>() - 4 { (*(d.pData as *const WLAN_CONNECTION_NOTIFICATION_DATA)).wlanReasonCode } else { 0 };
@@ -127,7 +127,6 @@ fn work() {
             WlanRegisterNotification(h, WLAN_NOTIFICATION_SOURCE_ACM, false, Some(news), None, None, None);
         }
         let mut scan: Option<Instant> = None;
-        // the profile that was written for the network we try right now
         let mut made: Option<String> = None;
         loop {
             let doing = state().doing;
@@ -191,7 +190,6 @@ fn work() {
                         let mut was = None;
                         put(|s| was = s.doing.take());
                         if let Some((name, _)) = was {
-                            // everything in this range is about the key
                             let word = (WLAN_REASON_CODE_MSMSEC_BASE..=WLAN_REASON_CODE_MSMSEC_MAX).contains(&why);
                             let text = if word { "That password didn't work".into() } else { reason(why) };
                             give_up(h, Some(c), &mut made, name, text, word);
@@ -208,7 +206,7 @@ fn work() {
     *TODO.lock().unwrap() = None;
 }
 
-// a network that never worked should not be remembered
+// forget it if it never worked
 unsafe fn give_up(h: HANDLE, c: Option<&GUID>, made: &mut Option<String>, name: String, why: String, word: bool) {
     if let (Some(p), Some(c)) = (made.take(), c) {
         WlanDeleteProfile(h, c, &HSTRING::from(p), None);
@@ -223,7 +221,6 @@ unsafe fn reason(code: u32) -> String {
     if s.trim().is_empty() { "Couldn't connect".into() } else { s.trim().trim_end_matches('.').into() }
 }
 
-// the adapter in use, or the first one
 unsafe fn find_card(h: HANDLE) -> Option<GUID> {
     let mut l: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
     if WlanEnumInterfaces(h, None, &mut l) != 0 || l.is_null() {
@@ -277,7 +274,7 @@ unsafe fn nets(h: HANDLE, c: &GUID) -> std::result::Result<Vec<Net>, u32> {
         }
     }
     WlanFreeMemory(l as _);
-    // steps of ten, or the list would never stand still
+    // in tens, or the list jumps
     out.sort_by_key(|n| (!n.on, n.saved.is_empty(), 10 - n.signal / 10, n.name.to_lowercase()));
     Ok(out)
 }
@@ -332,7 +329,6 @@ unsafe fn join(h: HANDLE, c: &GUID, n: &Net, word: Option<String>) -> std::resul
     }
 }
 
-// how Windows wants to hear about a new network
 fn profile(n: &Net, word: Option<&str>) -> String {
     let x = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;");
     let hex: String = n.ssid.iter().map(|b| format!("{b:02X}")).collect();
@@ -341,7 +337,7 @@ fn profile(n: &Net, word: Option<&str>) -> String {
         let kind = if w.len() == 64 && w.bytes().all(|b| b.is_ascii_hexdigit()) { "networkKey" } else { "passPhrase" };
         format!("<sharedKey><keyType>{kind}</keyType><protected>false</protected><keyMaterial>{}</keyMaterial></sharedKey>", x(w))
     });
-    // open networks are not joined on their own, anyone could use the same name
+    // don't join open networks by itself
     let mode = if word.is_some() { "auto" } else { "manual" };
     format!(
         "<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{name}</name><SSIDConfig><SSID><hex>{hex}</hex><name>{name}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security><authEncryption><authentication>{}</authentication><encryption>{}</encryption><useOneX>false</useOneX></authEncryption>{}</security></MSM></WLANProfile>",
@@ -395,7 +391,6 @@ fn vpn(name: String, on: bool) {
     });
 }
 
-// waves for the strength, the missing ones stay faint
 pub fn waves(ui: &mut Ui, x: f32, y: f32, size: f32, signal: u32, c: C) {
     let n = match signal {
         0..=34 => 1,

@@ -1,4 +1,4 @@
-// Icons of the programs that run in the background
+// Tray icons
 use crate::{art::*, bar::*, geom::*, gfx::*, icons::*, live::*, panel::*, taskbar::*, theme::*, ui::*, wallpaper::Rgba, widgets::*};
 use std::{
     collections::HashMap,
@@ -11,7 +11,7 @@ const STEP: f32 = 44.0;
 static LIST: Mutex<Vec<TrayIcon>> = Mutex::new(vec![]);
 static LOOK: Watch = Watch::new();
 
-// asks Explorer for its icons, away from the drawing
+// slow, so not while drawing
 pub fn look() {
     LOOK.keep(|| {
         let mut new = tray_icons();
@@ -33,7 +33,6 @@ pub fn look() {
 #[derive(Default)]
 pub struct Tray {
     at: Option<Instant>,
-    // keeps the picture too, so its address stays its own
     arts: HashMap<usize, (Arc<Rgba>, Rc<Art>)>,
     look: Option<Icons>,
     name: String,
@@ -106,7 +105,7 @@ impl Panel for Tray {
             } else if !t.exe.is_empty() {
                 sh.pic(&ui.pen, &format!("find:{}", t.exe), &t.tip, &t.exe, R::mid(c.cx(), c.cy(), 23.0 * s, 23.0 * s), 1.0, calm);
             } else if let Some(m) = &t.img {
-                // small pictures only grow in whole steps, anything between would be blurry
+                // whole steps, or it's blurry
                 let px = m.w.max(1) as f32;
                 let side = px * (22.0 * ui.scale / px).floor().max(1.0) / ui.scale;
                 let (_, a) = self.arts.entry(Arc::as_ptr(m) as usize).or_insert_with(|| {

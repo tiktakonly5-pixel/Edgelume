@@ -1,4 +1,4 @@
-// The three ways a window can travel into its icon. Only drawing, fly.rs moves the real windows
+// Three minimize animations, only the drawing
 use crate::{geom::*, gfx::*};
 use windows::{core::*, Win32::Graphics::{Direct2D::{Common::*, *}, Dxgi::Common::*}};
 use windows_numerics::*;
@@ -6,7 +6,6 @@ use windows_numerics::*;
 // name, what it looks like
 pub const KINDS: [(&str, &str); 3] = [("Genie", "Pours into the icon"), ("Droplet", "Melts and splashes in"), ("Swirl", "Spins in piece by piece")];
 
-// a window as a picture, with smaller copies so it stays clean while it shrinks
 pub struct Pic {
     levels: Vec<ID2D1Bitmap1>,
     w: f32,
@@ -36,7 +35,6 @@ impl Pic {
         Ok(p)
     }
 
-    // the copy that fits when a pixel becomes k pixels, and how much smaller it is
     fn level(&self, k: f32) -> (&ID2D1Bitmap1, f32, f32) {
         let n = ((1.0 / k.max(0.001)).log2().floor().max(0.0) as usize).min(self.levels.len() - 1);
         let s = unsafe { self.levels[n].GetPixelSize() };
@@ -59,12 +57,11 @@ pub fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
-// the part of t between a and b, from 0 to 1
 fn part(t: f32, a: f32, b: f32) -> f32 {
     ((t - a) / (b - a)).clamp(0.0, 1.0)
 }
 
-// how it picks up speed: 0 gentle, 1 even, 2 quick
+// 0 gentle, 1 even, 2 quick
 pub fn pace(x: f32, how: u8) -> f32 {
     let x = x.clamp(0.0, 1.0);
     match how {
@@ -74,7 +71,7 @@ pub fn pace(x: f32, how: u8) -> f32 {
     }
 }
 
-// t: 0 = the window, 1 = gone into the icon. bend = how much of it, 1 is normal
+// t: 0 = window, 1 = icon
 pub fn draw(pen: &Pen, p: &Pic, kind: u8, from: R, to: R, t: f32, bend: f32) {
     if t >= 0.999 || from.w < 4.0 || from.h < 4.0 {
         return;
@@ -89,7 +86,6 @@ pub fn draw(pen: &Pen, p: &Pic, kind: u8, from: R, to: R, t: f32, bend: f32) {
     }
 }
 
-// left and right edge of the funnel at the height y. Everything is told as if the icon was below
 struct Funnel {
     from: R,
     to: R,
@@ -101,12 +97,10 @@ impl Funnel {
     fn edges(&self, y: f32) -> (f32, f32) {
         let q = part(y, self.from.y, self.to.cy());
         let f = smooth(q.powf(1.0 + 0.25 * self.bend)) * self.open;
-        // it starts and ends softly, or the window seems to shake before it goes
         let env = (std::f32::consts::PI * q).sin() * (std::f32::consts::PI * self.t).sin().powi(3);
         let sway = (std::f32::consts::TAU * (q * 1.15 - self.t * 1.7)).sin() * env * self.bend * (self.from.w * 0.028).min(46.0);
         (lerp(self.from.x, self.to.x, f) + sway, lerp(self.from.r(), self.to.r(), f) + sway)
     }
-    // where a row of the window is, v = 0 upper edge
     fn row(&self, v: f32) -> f32 {
         let lag = 0.32 * self.bend.min(1.5);
         let s = part(self.t, 0.16, 1.0) * (1.0 + lag) - (1.0 - v) * lag;
@@ -129,7 +123,7 @@ fn genie(pen: &Pen, p: &Pic, from: R, to: R, t: f32, bend: f32) {
         pen.dc.SetTransform(&(fold * base));
         for i in 0..n {
             let v0 = i as f32 * step;
-            // a bit of the next one, so there is never a gap
+            // overlap, no gaps
             let v1 = (v0 + step * 1.3).min(1.0);
             let (y0, y1) = (f.row(v0), f.row(v1));
             if y1 - y0 < 0.02 {
@@ -138,7 +132,6 @@ fn genie(pen: &Pen, p: &Pic, from: R, to: R, t: f32, bend: f32) {
             let ((l0, r0), (l1, r1)) = (f.edges(y0), f.edges(y1));
             let (w0, w1) = ((r0 - l0).max(0.5), (r1 - l1).max(0.5));
             let (b, kx, ky) = p.level(((w0 * base.M11) / p.w).max((y1 - y0) * base.M22 / ((v1 - v0) * p.h)).min(1.0));
-            // the strip is a box of 1 x 1 that this pulls into shape. The first edge is the upper one of the picture
             let (s0, s1) = if up { (1.0 - v1, 1.0 - v0) } else { (v0, v1) };
             let (y0, l0, w0, y1, l1, w1) = if up { (y1, l1, w1, y0, l0, w0) } else { (y0, l0, w0, y1, l1, w1) };
             let k = w0 / w1;
@@ -174,7 +167,6 @@ fn shade(pen: &Pen, f: &Funnel, a: f32) {
                     let (q, d) = (i as f32 / 14.0, (y1 - y0) / 60.0);
                     let y = lerp(y0, y1, q);
                     let mid = |y: f32| { let e = f.edges(y); e.0 + e.1 };
-                    // how much the middle leans here, and that it gets narrower
                     let lean = (mid(y + d) - mid(y - d)) / (4.0 * d);
                     let e = (f.edges(y - d), f.edges(y + d));
                     let narrow = ((e.0 .1 - e.0 .0) - (e.1 .1 - e.1 .0)) / (2.0 * d);
@@ -197,7 +189,6 @@ fn curve(a: P, b: P, c: P, t: f32) -> P {
     (a.0 * x + b.0 * y + c.0 * z, a.1 * x + b.1 * y + c.1 * z)
 }
 
-// a brush that shows the whole picture in the box r
 unsafe fn paint(pen: &Pen, p: &Pic, k: f32) -> Option<(ID2D1BitmapBrush1, f32, f32)> {
     let (b, kx, ky) = p.level(k);
     let e = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR };
@@ -238,7 +229,6 @@ fn droplet(pen: &Pen, p: &Pic, from: R, to: R, t: f32, bend: f32) {
         let k = ((w / p.w).max(h / p.h) * base.M11).min(1.0);
         let Some((brush, bx, by)) = paint(pen, p, k) else { return };
         brush.SetOpacity(al);
-        // the picture fills the drop, whatever its shape
         let s = (w / p.w).max(h / p.h);
         let cover = |x: f32, y: f32| Matrix3x2 { M11: s * bx, M12: 0.0, M21: 0.0, M22: s * by, M31: x - p.w * s / 2.0, M32: y - p.h * s / 2.0 };
         for i in 1..=4 {
@@ -299,7 +289,6 @@ fn swirl(pen: &Pen, p: &Pic, from: R, to: R, t: f32, bend: f32) {
     let (cw, ch) = (from.w / nx, from.h / ny);
     let (mid, end) = ((from.cx(), from.cy()), (to.cx(), to.cy()));
     let far = (from.w / 2.0).hypot(from.h / 2.0);
-    // all turn the same way, towards the icon
     let way = if end.0 < mid.0 { -1.0 } else { 1.0 };
     let side = (mid.0 + (end.0 - mid.0) * 0.15, lerp(mid.1, end.1, 0.55));
     const LATE: f32 = 0.42;
@@ -309,14 +298,12 @@ fn swirl(pen: &Pen, p: &Pic, from: R, to: R, t: f32, bend: f32) {
         let Some(half) = paint(pen, p, k(0.4)) else { return };
         // one brush for all of them
         let Ok(light) = pen.dc.CreateSolidColorBrush(&col(C::w(1.0)), None) else { return };
-        // the ones that are on their way lie on top
         for flying in [false, true] {
             for i in 0..(nx * ny) as u32 {
                 let (gx, gy) = ((i % nx as u32) as f32, (i / nx as u32) as f32);
                 let (x, y) = (from.x + (gx + 0.5) * cw, from.y + (gy + 0.5) * ch);
                 let (n0, n1) = (noise(i), noise(i + 7919));
                 let (dx, dy) = (x - mid.0, y - mid.1);
-                // the middle goes first and pulls the rest behind it
                 let wait = dx.hypot(dy) / far * 0.96 + n0 * 0.04;
                 let u = part(t, wait * LATE, wait * LATE + 1.0 - LATE);
                 if (u > 0.0) != flying || u >= 1.0 {
@@ -337,7 +324,6 @@ fn swirl(pen: &Pen, p: &Pic, from: R, to: R, t: f32, bend: f32) {
                 b.SetTransform(&Matrix3x2 { M11: sx * bx, M12: 0.0, M21: 0.0, M22: sy * by, M31: from.x - x, M32: from.y - y });
                 pen.dc.SetTransform(&(m * base));
                 let r = R::mid(0.0, 0.0, cw, ch).grow(grow);
-                // those that wait are plain boxes, that is a lot less work
                 if soft < 0.05 { pen.dc.FillRectangle(&px(r), b) } else { pen.dc.FillRoundedRectangle(&round(r, soft), b) }
                 if u > 0.02 {
                     // turning away from the light and back
@@ -355,7 +341,6 @@ fn swirl(pen: &Pen, p: &Pic, from: R, to: R, t: f32, bend: f32) {
     }
 }
 
-// a little window for the examples in the settings
 pub fn sample(g: &Gfx, w: u32, h: u32, light: bool, accent: C) -> Option<Pic> {
     unsafe {
         let dc = g.dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE).ok()?;

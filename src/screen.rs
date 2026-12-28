@@ -1,5 +1,5 @@
-// How long the screen was used today, and with what. It is only counted while one of the two
-// tiles is on the bar, and stays on this PC. The same clock knows when it is time for a break
+// Screen time, only on this PC.
+// Also for break reminders
 use crate::{ai::days_since, apps, bar::*, config, geom::*, gfx::*, icons::*, live::{self, DAYS}, panel::*, theme::*, toast::Do, ui::*, widgets::*};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -18,28 +18,24 @@ use windows::Win32::{
 struct Book {
     // day since 1970 -> app -> seconds
     days: BTreeMap<i64, BTreeMap<String, u32>>,
-    // app -> its name and where it is
     names: BTreeMap<String, (String, String)>,
 }
 
-// for the tile, in whole minutes, so it only changes once a minute
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Screen {
     pub today: u32,
-    // the last seven days, today is the last one
     pub week: Vec<u32>,
     // minutes without a break
     pub work: u32,
 }
 
 static BOOK: Mutex<Option<Book>> = Mutex::new(None);
-// seconds without a break, and when to say it again
 static WORK: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
 const FILE: &str = "screen.json";
 const KEEP: i64 = 60;
-// nobody is there after this many seconds without mouse and keyboard
+// away after this many seconds
 const AWAY: u32 = 180;
-// this long away from the PC counts as a break
+// counts as a break
 const REST: f32 = 300.0;
 
 fn with<T>(f: impl FnOnce(&mut Book) -> T) -> T {
@@ -57,14 +53,13 @@ fn idle() -> u32 {
         GetTickCount().wrapping_sub(l.dwTime) / 1000
     }
 }
-// a film keeps the screen on, and somebody watches it
+// watching a film counts
 fn watching() -> bool {
     let mut v = 0u32;
     let ok = unsafe { CallNtPowerInformation(SystemExecutionState, None, 0, Some(&mut v as *mut u32 as _), 4) }.is_ok();
     ok && v & 2 != 0 && !live::LIVE.lock().unwrap().as_ref().is_some_and(|l| l.awake)
 }
 
-// the app in front, nothing when the PC is locked
 fn front() -> Option<(String, String)> {
     let h: HWND = unsafe { GetForegroundWindow() };
     if h.is_invalid() {
@@ -80,7 +75,7 @@ pub fn work() {
     let (mut last, mut saved, mut away, mut old) = (Instant::now(), Instant::now(), 0.0f32, Screen::default());
     loop {
         std::thread::sleep(Duration::from_secs(3));
-        // sleep and long pauses of the PC don't count
+        // sleep doesn't count
         let real = std::mem::replace(&mut last, Instant::now()).elapsed().as_secs_f32();
         let dt = real.min(6.0);
         let (count, rest) = (live::wanted("screen"), live::wanted("breaks"));
@@ -103,7 +98,6 @@ pub fn work() {
         let say = {
             let mut w = WORK.lock().unwrap();
             away = if there { 0.0 } else { away + real };
-            // the time until it was clear that nobody is there belongs to the break
             if away + if there { 0.0 } else { AWAY as f32 } >= REST || real > REST {
                 *w = (0.0, 0.0);
             } else if there {
@@ -131,7 +125,6 @@ pub fn work() {
     }
 }
 fn add(b: &mut Book, day: i64, k: &str, dt: f32) {
-    // parts of a second wait here for the next time
     static LEFT: Mutex<f32> = Mutex::new(0.0);
     let mut l = LEFT.lock().unwrap();
     *l += dt;
@@ -251,7 +244,6 @@ impl Usage {
     fn apps(&self) -> Vec<(String, String, String, u32)> {
         let d = today() - self.day as i64;
         let mut v: Vec<_> = with(|b| b.days.get(&d).into_iter().flatten().map(|(k, s)| { let n = b.names.get(k).cloned().unwrap_or_default(); (k.clone(), n.0, n.1, *s) }).collect());
-        // what was open for a moment doesn't matter
         v.retain(|a| a.3 >= 30);
         v.sort_by_key(|a| std::cmp::Reverse(a.3));
         v
@@ -366,7 +358,7 @@ pub fn demo_book() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // the real thing: cargo test looks -- --ignored --nocapture
+    // cargo test looks -- --ignored --nocapture
     #[test]
     #[ignore]
     fn looks() {
@@ -381,7 +373,6 @@ mod tests {
         for _ in 0..100 {
             add(&mut b, 100, "a", 3.25);
         }
-        // nothing gets lost, and very old days go away together with their names
         assert!((324..=326).contains(&total(&b, 100)), "{}", total(&b, 100));
         assert_eq!((b.days.len(), b.names.len()), (1, 1));
         assert_eq!((long(0), long(59), long(60), long(204)), ("0m".into(), "59m".into(), "1h 00m".into(), "3h 24m".into()));

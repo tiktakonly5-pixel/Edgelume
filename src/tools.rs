@@ -1,4 +1,4 @@
-// The toolbox: things to do with the screen, and a few switches Windows hides away
+// Toolbox
 use crate::{apps, bar::*, clips, config, geom::*, gfx::*, grab::Tool, icons::*, live::*, panel::*, theme::*, ui::*, widgets::*};
 use std::{sync::Mutex, time::Instant};
 use windows::{
@@ -25,7 +25,6 @@ pub fn set_dark(on: bool) {
         for n in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
             let _ = RegSetKeyValueW(HKEY_CURRENT_USER, LOOK, n, REG_DWORD.0, Some(&v as *const _ as _), 4);
         }
-        // programs only look again when they are told
         let _ = SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize));
     }
 }
@@ -55,14 +54,13 @@ fn flip_icons() {
         return;
     }
     if let Some(d) = desktop() {
-        // the same command as "Show desktop icons" in the desktop's menu
+        // same as in the desktop menu
         unsafe {
             let _ = PostMessageW(Some(d), WM_COMMAND, WPARAM(0x7402), LPARAM(0));
         }
     }
 }
 
-// has to be called by a thread that stays
 pub fn awake(on: bool) {
     put(|l| l.awake = on);
     if crate::dry(&format!("awake {on}")) {
@@ -71,7 +69,6 @@ pub fn awake(on: bool) {
     unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED } else { ES_CONTINUOUS }) };
 }
 
-// names of the apps that use the microphone and the camera now
 pub fn listeners() -> (Vec<String>, Vec<String>) {
     let mut run = None;
     (using("microphone", &mut run), using("webcam", &mut run))
@@ -89,7 +86,6 @@ fn using(what: &str, run: &mut Option<Vec<String>>) -> Vec<String> {
             if t(w!("LastUsedTimeStop")) != Some(0) || t(w!("LastUsedTimeStart")).is_none_or(|v| v == 0) {
                 continue;
             }
-            // a program that crashed never says that it stopped
             let run = run.get_or_insert_with(running);
             let name = if desk {
                 let exe = k.replace('#', "\\");
@@ -169,7 +165,6 @@ pub fn hex(c: u32) -> String {
 }
 
 pub struct Tools {
-    // dark mode and desktop icons as they are now
     look: Option<(Instant, bool, bool)>,
 }
 
@@ -308,7 +303,6 @@ impl Panel for Tools {
     }
 }
 
-// what came out of a tool, in words for the user
 pub fn done(g: crate::grab::Got) -> Option<String> {
     use crate::grab::Got;
     match g {
@@ -351,7 +345,7 @@ pub fn demo() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // only reads: cargo test who_listens -- --ignored --nocapture
+    // cargo test who_listens -- --ignored --nocapture
     #[test]
     #[ignore]
     fn who_listens() {

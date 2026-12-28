@@ -68,7 +68,7 @@ unsafe fn frame(wic: &IWICImagingFactory, src: &IWICBitmapSource, max: u32) -> R
     Ok((Rgba { w, h, px }, original))
 }
 
-// the picture Windows shows on the monitor that contains (x, y)
+// wallpaper of the monitor at (x, y)
 pub fn for_monitor(x: i32, y: i32) -> Paper {
     let mut p = Paper { img: None, original: (0, 0), back: C::hex(0x101012), how: 4 };
     let _ = (|| -> Result<()> {
@@ -94,7 +94,7 @@ pub fn for_monitor(x: i32, y: i32) -> Paper {
             Ok(())
         }
     })();
-    // tests: "3 80607a" = how it is placed and the colour next to it, and maybe another picture
+    // tests: "3 80607a" = fit, colour, picture
     #[cfg(debug_assertions)]
     if let Some((how, c)) = std::env::var("EDGELUME_PAPER").ok().as_deref().and_then(|v| v.split_once(' ')) {
         let (c, file) = c.split_once(' ').unwrap_or((c, ""));
@@ -107,7 +107,6 @@ pub fn for_monitor(x: i32, y: i32) -> Paper {
     p
 }
 
-// true when the picture leaves stripes of plain colour on one of the screens
 pub fn stripes() -> bool {
     let look = || -> Result<bool> {
         unsafe {
@@ -135,7 +134,6 @@ fn bare(how: i32, iw: f32, ih: f32, w: f32, h: f32) -> bool {
     let r = lay(how, iw, ih, w, h);
     r.w < w - 1.0 || r.h < h - 1.0
 }
-// the same picture, as large as it has to be to cover every screen
 pub fn fill() {
     if !crate::dry("wallpaper, fill") {
         unsafe {
@@ -161,7 +159,7 @@ pub fn stamp() -> String {
     }
 }
 
-// where the picture lands on a w x h screen
+// where it lands on the screen
 fn lay(how: i32, iw: f32, ih: f32, w: f32, h: f32) -> R {
     let k = match how {
         0 => 1.0,
@@ -172,7 +170,7 @@ fn lay(how: i32, iw: f32, ih: f32, w: f32, h: f32) -> R {
     R::mid(w / 2.0, h / 2.0, iw * k, ih * k)
 }
 
-// Extend the edge pixels across narrow gaps without moving the picture.
+// Fill small gaps with the edge pixels
 fn placement(how: i32, iw: f32, ih: f32, w: f32, h: f32, near: f32) -> (R, R) {
     let image = lay(how, iw, ih, w, h);
     if how == 1 {
@@ -183,16 +181,16 @@ fn placement(how: i32, iw: f32, ih: f32, w: f32, h: f32, near: f32) -> (R, R) {
     (image, R::new(x, y, w - 2.0 * x, h - 2.0 * y))
 }
 
-// A picture that reaches the end of the part also fills its last, broken pixel.
-// Otherwise the plain colour shines through there
+// Fill the last pixel,
+// or the background shows
 fn to_end(r: R, part: R, w: f32, h: f32) -> R {
     let far = |end: f32, part: f32, all: f32| if end >= part - 0.01 { (all - end).max(0.0) } else { 0.0 };
     R::new(r.x, r.y, r.w + far(r.r(), part.w, w), r.h + far(r.b(), part.h, h))
 }
 
 impl Paper {
-    // cut `part` out of a w x h screen, blur it, return it as a bitmap.
-    // near = a stripe of plain colour up to this wide gets the picture too, it looks like a gap in the bar
+    // Cut out and blur.
+    // near = also fill gaps up to this size
     pub fn strip(&self, g: &Gfx, w: f32, h: f32, part: R, blur: f32, sat: f32, near: f32) -> Option<ID2D1Bitmap1> {
         unsafe {
             let props = D2D1_BITMAP_PROPERTIES1 {
@@ -254,7 +252,6 @@ mod tests {
             let r = at(3, w, h);
             assert!(r.x <= 0.01 && r.y <= 0.01 && r.r() >= w - 0.01 && r.b() >= h - 0.01, "{w}x{h} {r:?}");
         }
-        // a small picture in the middle stays small
         assert!(at(0, 1920.0, 1080.0).y > 100.0);
         assert!(placement(3, 1376.0, 768.0, 1920.0, 1080.0, 0.0).1.y > 1.0);
     }
@@ -272,13 +269,11 @@ mod tests {
     fn last_row_is_full() {
         let part = R::new(0.0, 0.0, 1920.0, 238.5);
         assert_eq!(to_end(R::new(0.0, -841.5, 1920.0, 1080.0), part, 1920.0, 239.0).b(), 239.0);
-        // a picture that ends earlier stays as it is
         assert_eq!(to_end(R::new(0.0, 0.0, 900.0, 100.0), part, 1920.0, 239.0), R::new(0.0, 0.0, 900.0, 100.0));
     }
 
     #[test]
     fn stripes_are_found() {
-        // Fit: a picture that is a little too wide leaves some rows free
         assert!(bare(3, 1376.0, 768.0, 2560.0, 1440.0));
         assert!(!bare(3, 1920.0, 1080.0, 2560.0, 1440.0) && !bare(4, 1376.0, 768.0, 2560.0, 1440.0) && !bare(2, 10.0, 10.0, 2560.0, 1440.0));
         assert!(bare(0, 1376.0, 768.0, 2560.0, 1440.0) && !bare(0, 3840.0, 2160.0, 2560.0, 1440.0));

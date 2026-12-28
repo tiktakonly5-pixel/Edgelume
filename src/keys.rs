@@ -1,4 +1,4 @@
-// The Windows key opens our Start panel, Alt + Tab our list of windows, and Esc closes panels that don't have the keyboard
+// Win key, Alt + Tab, Esc
 use crate::live::{poke_key, poke_with};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use windows::Win32::{
@@ -20,12 +20,10 @@ pub const WM_NAV: u32 = WM_APP + 7;
 pub static START: AtomicBool = AtomicBool::new(false);
 // Win + V opens our clipboard
 pub static CLIP: AtomicBool = AtomicBool::new(false);
-// a panel is open that gets no keys itself
 pub static PANEL: AtomicBool = AtomicBool::new(false);
-// own Alt + Tab is in use, and its list is open
 pub static TAB: AtomicBool = AtomicBool::new(false);
 pub static SWITCH: AtomicBool = AtomicBool::new(false);
-// when the bar was last seen working. If it hangs, Windows has to do Alt + Tab
+// last sign of life, else Windows takes over
 static BEAT: AtomicU32 = AtomicU32::new(0);
 
 pub fn beat() {
@@ -52,13 +50,11 @@ enum Do {
 }
 
 struct State {
-    // the Windows key is held, nothing else was pressed since, and when it was last heard of
     down: bool,
     alone: bool,
     last: u32,
-    // the V of a Win + V that we took
     v: bool,
-    // Ctrl + Alt + Tab: the list stays when the keys are let go
+    // Ctrl + Alt + Tab stays open
     stay: bool,
 }
 static mut NOW: State = State { down: false, alone: false, last: 0, v: false, stay: false };
@@ -89,7 +85,6 @@ impl State {
         }
     }
 
-    // held = which of (Windows, any other modifier) are down
     fn key(&mut self, k: VIRTUAL_KEY, up: bool, time: u32, held: impl Fn() -> (bool, bool)) -> Do {
         let old = time.wrapping_sub(self.last) > 1200;
         if matches!(k, VK_LWIN | VK_RWIN) {
@@ -98,9 +93,8 @@ impl State {
                 self.down = false;
                 return if start { Do::Start } else { Do::Pass };
             }
-            // Win+L locks the screen and swallows the release, so an old press doesn't count
+            // Win + L eats the release
             if !self.down || old {
-                // not with another key held, that is some other shortcut
                 (self.down, self.alone) = (true, !held().1);
             }
             self.last = time;
@@ -124,8 +118,8 @@ impl State {
     }
 }
 
-// Windows opens its own Start only when nothing else was pressed.
-// This key means nothing to anybody
+// blocks the Windows Start menu
+// this key does nothing
 unsafe fn nothing() {
     let k = |up| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -141,12 +135,11 @@ unsafe extern "system" fn hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let held = || (any(&[VK_LWIN, VK_RWIN]), any(&[VK_CONTROL, VK_MENU, VK_SHIFT]));
         let (key, up) = (VIRTUAL_KEY(k.vkCode as u16), k.flags.contains(LLKHF_UP));
         if TAB.load(Relaxed) && alive() {
-            // the flag alone is not enough, with Ctrl it isn't set
             let h = Held { alt: k.flags.contains(LLKHF_ALTDOWN) || any(&[VK_MENU]), ctrl: any(&[VK_CONTROL]), shift: any(&[VK_SHIFT]), win: any(&[VK_LWIN, VK_RWIN]) };
             match NOW.tab(key, up, h) {
                 Do::Tab(back, first) => {
                     if first {
-                        // or the window behind opens its menu when Alt is let go
+                        // stops the window menu
                         nothing();
                     }
                     poke_key(WM_TAB, back as usize);
@@ -207,16 +200,15 @@ mod tests {
         // alone it opens Start
         assert_eq!(s.key(w, false, 5000, none), Do::Pass);
         assert_eq!(s.key(w, true, 5100, none), Do::Start);
-        // with V the clipboard, once, and Start stays closed
+        // opens the clipboard
         assert_eq!(s.key(w, false, 6000, none), Do::Pass);
         assert_eq!(s.key(v, false, 6100, win), Do::Clip);
         assert_eq!(s.key(v, false, 6600, win), Do::Eat);
         assert_eq!(s.key(v, true, 6700, win), Do::Eat);
-        // again while the Windows key is still held
         assert_eq!(s.key(v, false, 7000, win), Do::Clip);
         assert_eq!(s.key(v, true, 7100, win), Do::Eat);
         assert_eq!(s.key(w, true, 7200, none), Do::Pass);
-        // plain typing, other shortcuts, and paste are left alone
+        // leave normal typing alone
         assert_eq!(s.key(v, false, 8000, none), Do::Pass);
         assert_eq!(s.key(v, true, 8100, none), Do::Pass);
         assert_eq!(s.key(w, false, 9000, none), Do::Pass);
@@ -225,7 +217,7 @@ mod tests {
         assert_eq!(s.key(w, false, 10000, none), Do::Pass);
         assert_eq!(s.key(v, false, 10100, || (true, true)), Do::Pass);
         assert_eq!(s.key(w, true, 10200, none), Do::Pass);
-        // after Win + L the release never comes
+        // no release after Win + L
         assert_eq!(s.key(w, false, 11000, none), Do::Pass);
         assert_eq!(s.key(VIRTUAL_KEY(0x4c), false, 11100, win), Do::Pass);
         assert_eq!(s.key(v, false, 60000, none), Do::Pass);
@@ -238,7 +230,6 @@ mod tests {
     fn alt_tab() {
         let mut s = State { down: false, alone: false, last: 0, v: false, stay: false };
         let (alt, no) = (Held { alt: true, ..Default::default() }, Held::default());
-        // Tab alone is just a Tab, and so are the arrows
         assert_eq!(s.tab(VK_TAB, false, no), Do::Pass);
         assert_eq!(s.tab(VK_LEFT, false, alt), Do::Pass);
         assert_eq!(s.tab(VK_TAB, false, Held { win: true, ..alt }), Do::Pass);

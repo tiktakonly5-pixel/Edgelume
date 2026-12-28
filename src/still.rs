@@ -1,5 +1,5 @@
-// Hides what Explorer does with the desktop icons while it loads them again.
-// This has its own thread that never asks Explorer for anything: it has to be done before Explorer paints
+// Hides the icon reload of Explorer.
+// Own thread, it has to be faster than Explorer
 use crate::{apps::class, desktop::*};
 use std::{
     sync::{
@@ -22,7 +22,6 @@ static HOLD: LazyLock<Mutex<Hold>> = LazyLock::new(Default::default);
 pub fn hold<R>(f: impl FnOnce(&mut Hold) -> R) -> R {
     f(&mut HOLD.lock().unwrap_or_else(|e| e.into_inner()))
 }
-// the list of icons, and the window of this thread
 static LIST: AtomicIsize = AtomicIsize::new(0);
 static EAR: AtomicIsize = AtomicIsize::new(0);
 pub fn list() -> HWND {
@@ -33,30 +32,25 @@ fn ear() -> HWND {
 }
 
 pub const MANY: usize = 20;
-// Explorer often loads all icons again: after signing in, or when a program adds a file type.
-// It says so before it paints, so a still picture of the desktop stands in front until every icon is back
+// Explorer tells before it reloads,
+// so a still picture covers it
 #[derive(Default)]
 pub struct Hold {
     pub since: Option<Instant>,
     pub still: Option<Still>,
-    // the last time an icon came or went, and how many came
     pub news: Option<Instant>,
     pub came: usize,
     // we know where they belong
     pub sure: bool,
     pub drag: bool,
-    // screens that have icons, as the list counts them, and some of these icons
     pub area: RECT,
     pub some: Vec<(i32, i32)>,
-    // after signing in the list is not shown before all icons are right
     pub hid: bool,
     pub found: Option<Instant>,
-    // when to take one without being asked, and how long it stays at least
+    // Explorer lays them out again without telling
     pub soon: Option<Instant>,
     pub least: Option<Instant>,
-    // Explorer lays them out again some seconds after its start and doesn't tell, until then the picture stays
     pub watch: Option<Instant>,
-    // it didn't work or took too long, no more until then
     pub tired: Option<Instant>,
 }
 
@@ -86,7 +80,6 @@ impl Hold {
     }
     // true = more is coming
     pub fn wait(&self) -> bool {
-        // after loading all of them it lays them out once more
         self.busy() && !self.too_long() && (!self.quiet(if self.came >= MANY { 450 } else { 25 }) || self.least.is_some_and(|t| t > Instant::now()))
     }
     pub fn too_long(&self) -> bool {
@@ -104,7 +97,7 @@ pub fn clicks() -> bool {
     (held(VK_LBUTTON) || held(VK_RBUTTON)) && unsafe { WindowFromPoint(cursor()) } == list()
 }
 
-// A picture of the desktop right above it and below all windows, clicks go through
+// Picture above the desktop, clicks go through
 pub struct Still {
     h: isize,
     area: RECT,
@@ -124,17 +117,15 @@ impl Still {
             Some(s)
         }
     }
-    // some = places of icons that have to be in it
     pub fn copy(&self, list: HWND, some: &[(i32, i32)]) -> Option<()> {
         unsafe {
             let root = GetAncestor(list, GA_ROOT);
-            // Windows 11 can draw the desktop without a picture we could read
+            // can't be read on Windows 11
             if GetWindowLongW(root, GWL_EXSTYLE) as u32 & WS_EX_NOREDIRECTIONBITMAP.0 != 0 {
                 return None;
             }
             let (mut o, mut r) = (RECT::default(), RECT::default());
             GetWindowRect(root, &mut o).ok()?;
-            // the icons can have a layer of their own above the wallpaper
             let mut low = None;
             let mut h = root;
             while let (true, Ok(n)) = (class(root) == "WorkerW", GetWindow(h, GW_HWNDNEXT)) {
@@ -199,7 +190,7 @@ impl Still {
 }
 impl Drop for Still {
     fn drop(&mut self) {
-        // only the thread that made it can destroy it
+        // has to be destroyed by its own thread
         let _ = unsafe { PostMessageW(Some(HWND(self.h as _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
     }
 }
@@ -214,7 +205,6 @@ const TYPES: u32 = WM_APP;
 const ASK: u32 = WM_APP + 1;
 const FOLLOW: u32 = WM_APP + 2;
 
-// a picture, if there is time for one
 pub fn ask() {
     if hold(|b| b.may()) {
         let _ = unsafe { SendMessageTimeoutW(ear(), ASK, WPARAM(0), LPARAM(0), SMTO_NORMAL, 300, None) };
@@ -237,18 +227,17 @@ unsafe extern "system" fn heard(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
         unsafe { SetTimer(Some(h), 2, 1000, None) };
     };
     match (m, w.0) {
-        // Half a second later Explorer shows all icons as blank sheets, before it says anything about it
+        // blank icons come half a second later
         (TYPES, _) => unsafe {
             if hold(|b| b.since.is_some()) { on(1100) } else { SetTimer(Some(h), 1, 100, None); }
         },
         (WM_TIMER, 1) => {
             let _ = unsafe { KillTimer(Some(h), 1) };
-            // not while somebody draws a frame around icons
             if !clicks() {
                 on(1000);
             }
         }
-        // the other thread takes it away, but it can be stuck with Explorer
+        // the other thread can hang
         (WM_TIMER, 2) => {
             let late = hold(|b| {
                 let late = b.since.is_some_and(|t| t.elapsed().as_secs() > if b.watch.is_some() { 17 } else { 5 });
@@ -289,7 +278,7 @@ unsafe extern "system" fn changed(_: HWINEVENTHOOK, e: u32, h: HWND, _: i32, one
             b.on();
             b.news = Some(Instant::now());
             b.came += match e {
-                // all of them went away, so many will come
+                // all gone, many will come
                 EVENT_OBJECT_DESTROY if one == 0 => MANY,
                 EVENT_OBJECT_CREATE => 1,
                 _ => 0,
@@ -300,7 +289,6 @@ unsafe extern "system" fn changed(_: HWINEVENTHOOK, e: u32, h: HWND, _: i32, one
             unsafe { SetTimer(Some(ear()), 2, 1000, None) };
         }
     } else if e <= EVENT_SYSTEM_CAPTUREEND && class(h) == "CLIPBRDWNDCLASS" {
-        // the window that has the mouse while something is dragged
         hold(|b| b.drag = e == EVENT_SYSTEM_CAPTURESTART);
     }
 }
@@ -309,7 +297,6 @@ static THREAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 pub fn start() {
     let (tx, rx) = mpsc::channel();
     let t = std::thread::spawn(move || unsafe {
-        // sleeps nearly all the time, but has to be quicker than the next picture
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         let c = WNDCLASSW { lpfnWndProc: Some(heard), lpszClassName: w!("EdgelumeDesk"), ..Default::default() };
         RegisterClassW(&c);

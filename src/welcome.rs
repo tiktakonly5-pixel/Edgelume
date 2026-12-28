@@ -1,4 +1,4 @@
-// The first start: hello, then three steps to pick how the bar looks
+// Welcome screen, first start only
 use super::*;
 use crate::faces::KITS;
 
@@ -26,7 +26,6 @@ impl Set {
         self.dirty = true;
     }
 
-    // all done, or skipped: the settings are there
     fn hello_over(&mut self, skip: bool) {
         if skip {
             let f = Config::fresh();
@@ -52,7 +51,6 @@ impl Set {
         }
     }
 
-    // the bar as it will be, on a piece of the wallpaper
     fn hello_bar(&mut self, th: &Theme, r: R) {
         self.ui.pen.clip_round(r, rad(th));
         let src = self.scene(r, 1.0);
@@ -82,7 +80,6 @@ impl Set {
         self.ui.pen.stroke(r, rad(th), 1.0, th.track.a(0.4));
     }
 
-    // two rows of four pictures to choose from
     fn hello_cards(&mut self, th: &Theme, a: R, step: usize) {
         let gap = 12.0;
         let (cw, ch) = ((a.w - gap * 3.0) / 4.0, (a.h - gap) / 2.0);

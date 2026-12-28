@@ -1,4 +1,4 @@
-// The song tile moves with what the speakers really play
+// Music bars from the real sound
 use crate::{geom::*, live, theme::*, ui::*};
 use std::{
     sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
@@ -27,7 +27,7 @@ pub fn draw(ui: &mut Ui, th: &Theme, r: R, demo: bool) {
             ui.pen.fill2(q, if th.tr < 1.0 { 0.0 } else { 1.6 }, th.text.a(0.2), th.text.a(0.07));
         }
     }
-    // thirty pictures a second are enough for this
+    // 30 fps is enough
     ui.later |= !demo;
 }
 
@@ -56,7 +56,6 @@ unsafe fn speaker() -> Result<(IMMDevice, String)> {
     Ok((d, s))
 }
 
-// reads along with the speakers until the music stops or goes somewhere else
 fn listen(d: IMMDevice, id: String) -> Result<()> {
     unsafe {
         let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
@@ -122,7 +121,6 @@ fn listen(d: IMMDevice, id: String) -> Result<()> {
     }
 }
 
-// how strong the sound is from deep to high
 fn bands(s: &[f32; LEN], rate: f32) -> [f32; N] {
     let mut re: Vec<f32> = s.iter().enumerate().map(|(i, v)| v * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / LEN as f32).cos())).collect();
     let mut im = vec![0f32; LEN];
@@ -133,7 +131,7 @@ fn bands(s: &[f32; LEN], rate: f32) -> [f32; N] {
         let (a, b) = (edge(i), edge(i + 1));
         let (lo, hi) = ((a.floor() as usize).max(1), (b.ceil() as usize).min(LEN / 2));
         let m = (lo..hi.max(lo + 1)).map(|k| re[k].hypot(im[k])).fold(0.0, f32::max);
-        // high tones are always weaker, so they get some help
+        // boost high tones
         out[i] = m * 2.0 / LEN as f32 * (1.0 + i as f32 / N as f32 * 4.0);
     }
     out
@@ -188,7 +186,6 @@ mod tests {
         assert!(v[0] < 4 && v[4] > 21, "{v:?}");
         assert!(bands(&[0.0; LEN], 48000.0).iter().all(|v| *v == 0.0));
     }
-    // Plays a tone on the digital output, where nobody hears it, and listens there:
     // cargo test real_sound -- --ignored --nocapture
     #[test]
     #[ignore]
@@ -220,7 +217,6 @@ mod tests {
                 r.ReleaseBuffer(n, 0).unwrap();
                 c.Start().unwrap();
                 let id = d.GetId().unwrap().to_string().unwrap();
-                // it isn't the usual output, so listening stops by itself
                 let t = std::thread::spawn(move || {
                     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                     let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();

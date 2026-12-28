@@ -2,10 +2,9 @@ use crate::{custom::*, geom::*, gfx::*, theme::*};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 
-// icons that are a plain square get round corners like all the others
+// round corners for square icons
 pub fn round_square(px: &mut [u8], w: usize) {
     let e = w.max(2) - 1;
-    // a bit inside, because shrinking softens the very edge
     let (a, b) = (w / 32 + 1, e - (w / 32 + 1).min(e));
     if w < 8 || px.len() != w * w * 4 || [a * w + a, a * w + b, b * w + a, b * w + b].iter().any(|i| px[i * 4 + 3] < 240) {
         return;
@@ -21,7 +20,7 @@ pub fn round_square(px: &mut [u8], w: usize) {
     }
 }
 
-// the shape all app icons get, and what lies behind them
+// icon shape and plate
 #[derive(Clone, Copy, PartialEq, Default, Debug)]
 pub struct Skin {
     pub shape: usize,
@@ -46,14 +45,13 @@ impl Skin {
         if self.shape == 0 { 0 } else { crate::ui::id(&format!("{self:?}")) }
     }
 
-    // the finished icon: recoloured, on its plate and cut into shape
+    // the finished icon
     pub fn wear(&self, src: &[u8], w: usize, look: Icons) -> Vec<u8> {
         if self.shape == 0 || w < 8 || src.len() != w * w * 4 {
             let mut px = recolor(src, look);
             round_square(&mut px, w);
             return px;
         }
-        // where the picture is, and how much of that box it fills
         let (mut x0, mut y0, mut x1, mut y1) = (w, w, 0, 0);
         for (i, p) in src.chunks_exact(4).enumerate() {
             if p[3] > 60 {
@@ -72,7 +70,6 @@ impl Skin {
         let at = |a: usize, b: usize| (a + b) as f32 / 2.0 - side / 2.0;
         let px = resize(src, w, w, at(x0, x1), at(y0, y1), side, w);
 
-        // colour behind it. Without a wish it comes from the icon itself
         let mut sum = [0f32; 4];
         for (i, p) in px.chunks_exact(4).enumerate() {
             let (x, y) = (i % w, i / w);
@@ -88,7 +85,7 @@ impl Skin {
                 let look = match look {
                     _ if p.3 < 0.5 => look,
                     Icons::Color(_) => Icons::Color(bright),
-                    // the sign has to stand out from its plate
+                    // has to stand out
                     Icons::Mono { .. } if bright => Icons::Mono { lo: ink_on(p), hi: ink_on(p).mix(p, 0.8), mean: 0.34 },
                     Icons::Mono { .. } => Icons::Mono { lo: ink_on(p).mix(p, 0.75), hi: ink_on(p), mean: 0.66 },
                 };
@@ -110,7 +107,7 @@ impl Skin {
         px
     }
 
-    // how far a point is from the edge, middle = 0, 0. Below zero it is outside
+    // distance to the edge, < 0 is outside
     fn inside(&self, u: f32, v: f32) -> f32 {
         let boxy = |r: [f32; 4]| {
             let r = r[match (u > 0.0, v > 0.0) {
@@ -157,13 +154,12 @@ fn under(mut px: Vec<u8>, c: C) -> Vec<u8> {
     px
 }
 
-// Lanczos: cuts a square out of premultiplied rgba and makes it n by n
+// Lanczos resize
 pub fn resize(src: &[u8], w: usize, h: usize, x: f32, y: f32, side: f32, n: usize) -> Vec<u8> {
     let k = side / n as f32;
     let wide = k.max(1.0);
     let reach = 3.0 * wide;
     let sinc = |t: f32| if t.abs() < 1.0e-4 { 1.0 } else { (t * std::f32::consts::PI).sin() / (t * std::f32::consts::PI) };
-    // which source pixels count for each new pixel, and how much
     let taps = |from: f32| -> Vec<(i32, Vec<f32>)> {
         (0..n)
             .map(|i| {
@@ -220,7 +216,7 @@ pub fn resize(src: &[u8], w: usize, h: usize, x: f32, y: f32, side: f32, n: usiz
     out
 }
 
-// brings back the small details that shrinking softens, edges of the shape stay as they are
+// sharpen a bit
 fn sharpen(px: &mut [u8], n: usize, much: f32) {
     let src = px.to_vec();
     for y in 0..n {
@@ -250,7 +246,7 @@ fn sharpen(px: &mut [u8], n: usize, much: f32) {
     }
 }
 
-// a square picture with a sharp copy for every size it is shown in
+// one sharp copy per size
 pub struct Art {
     side: usize,
     px: Vec<u8>,
@@ -287,7 +283,7 @@ impl Art {
 }
 
 impl Pen {
-    // still = 1: sits exactly on the screen's pixels. 0: free to glide between them
+    // 1 = on whole pixels, 0 = free
     pub fn art(&self, a: &Art, r: R, alpha: f32, still: f32) {
         let m = self.at();
         let size = (r.w * m.M11).max(1.0);
@@ -300,7 +296,6 @@ impl Pen {
             self.image(&b, R::new((px - m.M31) / m.M11, (py - m.M32) / m.M22, ps / m.M11, ps / m.M22), alpha);
         }
     }
-    // for things that only move while their panel opens
     pub fn art_in(&self, a: &Art, r: R, alpha: f32, scale: f32) {
         let off = (self.at().M11 / scale - 1.0).abs();
         self.art(a, r, alpha, (1.0 - off * 60.0).clamp(0.0, 1.0));
@@ -320,12 +315,10 @@ mod tests {
             let px = s.wear(&flat, w, Icons::Color(false));
             let a = |x: usize, y: usize| px[(y * w + x) * 4 + 3];
             assert_eq!((px.len(), a(32, 32)), (w * w * 4, 255), "{shape}");
-            // it is not cut off at the sides, and really has a shape. A hexagon fills 65%, less than all others
             let n = px.chunks_exact(4).filter(|p| p[3] > 128).count() as f32 / (w * w) as f32;
             assert!((0.64..0.995).contains(&n), "{} {n}", SHAPES[shape]);
             assert!(px.chunks_exact(4).all(|p| p[0] <= p[3] && p[1] <= p[3]));
         }
-        // a small sign gets a plate that shows it
         let mut sign = vec![0u8; w * w * 4];
         for y in 20..44 {
             for x in 28..36 {
@@ -347,7 +340,7 @@ mod tests {
         assert_eq!(s.len(), 32 * 32 * 4);
         let p = &s[(16 * 32 + 16) * 4..][..4];
         assert!(p.iter().zip([200u8, 100, 50, 255]).all(|(a, b)| a.abs_diff(b) <= 1), "{p:?}");
-        // colour never gets stronger than its own opacity
+        // colour <= alpha
         assert!(s.chunks_exact(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
     }
 }

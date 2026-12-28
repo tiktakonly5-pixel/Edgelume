@@ -1,5 +1,5 @@
-// Followers, players, prices: one number per tile, asked from the public address of each service.
-// A tile is called "num:service:name", for example "num:github:torvalds"
+// Followers, players, prices.
+// Key: "num:service:name"
 use crate::{
     ai::{self, unix, Mood},
     bar::Shared,
@@ -30,14 +30,13 @@ pub struct Kind {
     pub logo: &'static str,
     pub group: usize,
     pub what: &'static str,
-    // what to type, empty = nothing, the key already says whose number it is
+    // hint, empty = nothing to type
     pub hint: &'static str,
     pub how: &'static str,
     pub unit: &'static str,
-    // what kind of key it needs and where to get one, empty = none
+    // which key and where to get it
     pub key: &'static str,
     pub keys: &'static str,
-    // what the key has to be able to do
     pub help: &'static str,
     pub every: u64,
 }
@@ -107,18 +106,17 @@ pub struct Bar1 {
 #[serde(default)]
 pub struct Count {
     pub value: f64,
-    // instead of the plain number, for prices and states
+    // text instead of the number
     pub text: String,
     pub name: String,
     pub note: String,
     pub unit: String,
     pub link: String,
-    // below the number on the tile, when the name says too little
     pub line: String,
     pub rows: Vec<Row>,
     pub bars: Vec<Bar1>,
     pub bars_of: String,
-    // when this changes the user hears about it, with these words
+    // tell the user when this changes
     pub mark: String,
     #[serde(skip)]
     pub say: String,
@@ -143,7 +141,7 @@ pub fn commas(v: f64) -> String {
 pub fn short(v: f64) -> String {
     let a = v.abs();
     let cut = |x: f64, s: &str| {
-        // never rounded up to a number that isn't reached yet
+        // never round up
         let d = if x.abs() < 10.0 { 100.0 } else if x.abs() < 100.0 { 10.0 } else { 1.0 };
         format!("{}{s}", (x * d).trunc() / d)
     };
@@ -237,7 +235,7 @@ pub fn enc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~@".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-// a link, "@name" or plain name -> only the part that counts
+// link or @name -> name
 pub fn clean(kind: &str, s: &str) -> String {
     let s = s.trim();
     if kind == "number" {
@@ -294,7 +292,7 @@ pub fn clean(kind: &str, s: &str) -> String {
     }
 }
 
-// games people ask for most, so nobody has to look up their number
+// popular games
 const GAMES: &[(&str, u32)] = &[
     ("counter-strike 2", 730),
     ("cs2", 730),
@@ -355,7 +353,6 @@ pub fn read(tile: &str) -> Count {
     }
     let mood = match number(k, name, &key) {
         Ok(c) => return Count { mood: Mood::Fine, at: unix(), ..c },
-        // the server is there, but knows nothing about it
         Err(200 | 400 | 404 | 410 | 422) => Mood::Missing,
         Err(401 | 403) if !key.is_empty() => Mood::BadKey,
         Err(_) => Mood::Offline,
@@ -438,7 +435,7 @@ fn number(k: &Kind, name: &str, key: &str) -> Out {
         "lichess" => {
             let v = get(format!("https://lichess.org/api/user/{n}"))?;
             let p = &v["perfs"];
-            // a rating nobody played for is only a guess
+            // only a guess
             let of = |k: &str| if p[k]["games"].as_u64().unwrap_or(0) > 0 { p[k]["rating"].clone() } else { Value::Null };
             rating(&[("Rapid", &of("rapid")), ("Blitz", &of("blitz")), ("Bullet", &of("bullet")), ("Classical", &of("classical"))], name, format!("https://lichess.org/@/{n}"))
         }
@@ -459,7 +456,6 @@ fn number(k: &Kind, name: &str, key: &str) -> Out {
             if !url.starts_with("https://") && !url.starts_with("http://") {
                 return Err(404);
             }
-            // a bare address needs a slash at the end
             let full = if url.matches('/').count() < 3 { format!("{url}/") } else { url.into() };
             let mut c = any(&load(&full, "", None)?, path)?;
             c.link = full;
@@ -479,7 +475,6 @@ fn youtube(v: &Value, n: &str) -> Out {
     Ok(Count { value: num(&c["statistics"]["subscriberCount"])?, name: text(&c["snippet"]["title"]), note: num(&c["statistics"]["viewCount"]).map(|v| format!("{} views", short(v))).unwrap_or_default(), link, ..Default::default() })
 }
 fn instagram(v: &Value) -> Out {
-    // the answer comes with or without a list around it
     let v = v["data"].get(0).unwrap_or(v);
     let n = text(&v["username"]);
     Ok(Count { value: num(&v["followers_count"])?, link: format!("https://www.instagram.com/{}", enc(&n)), name: n, ..Default::default() })
@@ -533,7 +528,7 @@ fn any(b: &[u8], path: &str) -> Out {
 }
 
 fn twitch(n: &str, key: &str) -> Out {
-    // the pass works for weeks, so it is kept
+    // token is good for weeks
     static PASS: Mutex<Option<(String, String)>> = Mutex::new(None);
     let (id, secret) = key.split_once(char::is_whitespace).map(|k| (k.0.trim(), k.1.trim())).ok_or(401u32)?;
     let old = PASS.lock().unwrap().clone().filter(|p| p.0 == key).map(|p| p.1);
@@ -564,7 +559,7 @@ fn twitch(n: &str, key: &str) -> Out {
     })
 }
 
-// tokens from Meta run out after 60 days unless they are renewed in time
+// Meta tokens die after 60 days
 fn renew(k: &Kind) {
     let (url, kind) = match k.id {
         "instagram" => ("https://graph.instagram.com/refresh_access_token", "ig_refresh_token"),
@@ -605,7 +600,7 @@ fn busy(tile: &str) -> Option<Instant> {
     BUSY.lock().unwrap().as_ref().filter(|b| b.0 == tile).map(|b| b.1)
 }
 
-// what is shown after an answer: without a connection the last number is better than none
+// offline: keep the last number
 fn blend(old: Option<&Count>, mut new: Count) -> Count {
     let Some(old) = old else {
         if new.mood == Mood::Fine {
@@ -728,7 +723,6 @@ const BARS: f32 = 104.0;
 const LINE: f32 = 27.0;
 
 impl Card {
-    // how tall the part below the big number is
     fn low(c: &Count) -> f32 {
         if c.rows.is_empty() && c.bars.is_empty() {
             return if c.hist.len() > 1 { CHART } else { 26.0 };
@@ -817,7 +811,6 @@ impl Panel for Card {
     }
 }
 
-// a bar for every day. The one under the mouse says what it is
 fn bars(ui: &mut Ui, th: &Theme, v: &[Bar1], of: &str, r: R) {
     let most = v.iter().map(|b| b.value).fold(0.0, f64::max).max(1.0e-9);
     let step = r.w / v.len() as f32;
@@ -845,14 +838,12 @@ fn bars(ui: &mut Ui, th: &Theme, v: &[Bar1], of: &str, r: R) {
     ui.pen.text(&s, r.r(), r.y + 8.0, 11.5, 600, th.text, Al::R);
 }
 
-// as wide as the tile of this service
 pub fn wide(key: &str) -> f32 {
     if split(key).is_some_and(|s| s.0.group == WORK) { 168.0 } else { 148.0 }
 }
 
 impl Card {
     fn chart(&self, ui: &mut Ui, th: &Theme, c: &Count, r: R) {
-        // evenly spread over time, no matter when it was asked
         let h = &c.hist[c.hist.len().saturating_sub(336)..];
         let (t0, t1) = (h[0].0 as f64, (h[h.len() - 1].0 as f64).max(h[0].0 as f64 + 1.0));
         let n = h.len().clamp(2, 48);
@@ -999,7 +990,7 @@ mod tests {
         }
         assert!(c.hist.len() <= 800);
     }
-    // asks the services that need no key: cargo test open_services -- --ignored --nocapture
+    // cargo test open_services -- --ignored --nocapture
     #[test]
     #[ignore]
     fn open_services() {

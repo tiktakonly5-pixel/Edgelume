@@ -1,4 +1,4 @@
-// The Start panel: pinned apps, all apps, recent files, search and power
+// Start panel
 use crate::{apps, bar::*, config::Pin, find, find::{Found, Quick}, geom::*, gfx::*, icons::*, live::poke, panel::*, pops::*, theme::*, ui::*, wallpaper::Rgba, widgets::*};
 use std::{
     collections::HashSet,
@@ -31,7 +31,6 @@ pub struct Recent {
     pub secs: u64,
 }
 
-// what is known about the person in front of the screen, read again each time the panel opens
 #[derive(Default)]
 pub struct Home {
     pub name: String,
@@ -123,7 +122,7 @@ fn recent(most: usize) -> Vec<Recent> {
     let mut out: Vec<Recent> = vec![];
     for (at, p) in v.into_iter().take(60) {
         let Some(path) = link_target(&p.display().to_string()) else { continue };
-        // nothing on the network, it could be slow or gone
+        // no network files
         let far = path.starts_with("\\\\") || unsafe { GetDriveTypeW(&HSTRING::from(&path[..3.min(path.len())])) } == 4;
         if far || out.iter().any(|o| o.path == path) || !std::path::Path::new(&path).is_file() {
             continue;
@@ -148,7 +147,6 @@ fn link_target(p: &str) -> Option<String> {
     }
 }
 
-// names of apps whose shortcut is only a few days old
 fn new_apps() -> HashSet<String> {
     let mut out = HashSet::new();
     let mut dirs: Vec<std::path::PathBuf> = ["APPDATA", "PROGRAMDATA"].iter().filter_map(|v| std::env::var(v).ok()).map(|d| std::path::PathBuf::from(d).join("Microsoft\\Windows\\Start Menu\\Programs")).collect();
@@ -166,8 +164,8 @@ fn new_apps() -> HashSet<String> {
     if out.len() > 12 { HashSet::new() } else { out }
 }
 
-// The pinned apps of the Windows Start menu, group by group and row by row.
-// Every tile is a guid, then the app, then its place. Groups are lists of those guids
+// Pins of the Windows Start menu.
+// guid, app, place. Groups are lists of guids
 pub fn windows_start() -> Vec<String> {
     let mut out = vec![];
     unsafe {
@@ -205,7 +203,7 @@ fn tiles(b: &[u8]) -> Vec<String> {
     let mut found: Vec<(String, String, i32, i32)> = vec![];
     let mut i = 2;
     while i + 4 < b.len() {
-        // a guid is a text of 38 letters
+        // 38 letters
         if b[i - 1] == 38 && b[i] == b'{' && b[i + 1] == 0 {
             if let Some(g) = wide(i, 38).filter(|g| g.ends_with('}')) {
                 guids.push((i, g));
@@ -233,7 +231,6 @@ fn tiles(b: &[u8]) -> Vec<String> {
         }
         i += 1;
     }
-    // second time a tile's guid shows up is in the list of its group
     let mut group = 0;
     let mut seen = HashSet::new();
     let mut order: Vec<(i32, i32, i32, String)> = vec![];
@@ -251,7 +248,7 @@ fn tiles(b: &[u8]) -> Vec<String> {
     order.into_iter().map(|o| o.3).collect()
 }
 
-// pins for the first time: what Windows has, or what is used most
+// from Windows, or the most used
 fn first_pins(sh: &mut Shared) {
     let index = apps::with(|a| a.index.clone());
     if index.is_empty() {
@@ -292,17 +289,14 @@ pub struct Start {
     look: Spring,
     found: Vec<Found>,
     sel: usize,
-    // the arrow keys are used, so show where we are
     keys: bool,
     at: usize,
     lists: [Scroll; 3],
     sheet: Option<Sheet>,
-    // pin that is dragged: index, where it was taken, moving yet
     drag: Option<(usize, (f32, f32), bool)>,
     mouse: (f32, f32),
     pic: Option<ID2D1Bitmap1>,
     ans: crate::web::Answer,
-    // icons of the long list are on their way
     asked: bool,
 }
 
@@ -655,7 +649,6 @@ impl Start {
         }
         self.lists[2].end(ui, th, id("st-l2"), v, n as f32 * 48.0);
 
-        // the picked one, big, with everything that can be done with it
         let Some(f) = self.found.get(self.sel).cloned() else { return };
         let c = R::new(v.r() + 12.0, r.y, r.r() - 16.0 - v.r() - 12.0, r.h - 4.0);
         ui.pen.fill(c, soft(th, 1.0), th.hover.a(0.55));
@@ -840,7 +833,6 @@ impl Panel for Start {
         let live = self.sheet.is_none();
         faded(ui, (1.0 - side) * (1.0 - look), live && !self.all && self.q.s.is_empty(), |ui| self.home(ui, sh, th, body.shift(-side * 46.0, look * 10.0), &mut acts));
         faded(ui, side * (1.0 - look), live && self.all && self.q.s.is_empty(), |ui| self.every(ui, sh, th, body.shift((1.0 - side) * 46.0, look * 10.0), &mut acts));
-        // one button for both lists: it stays in place, only its name changes
         faded(ui, 1.0 - look, live && self.q.s.is_empty(), |ui| {
             let b = ui.pen.snap(R::new(body.r() - 116.0, body.y + look * 10.0, 96.0, 30.0));
             if pill(ui, th, id("st-all"), b, "", 0.0) {
@@ -885,7 +877,6 @@ mod tests {
     fn wide(s: &str) -> Vec<u8> {
         s.encode_utf16().flat_map(|c| c.to_le_bytes()).collect()
     }
-    // the way Windows writes it down, cut to what matters
     #[test]
     fn start_layout() {
         let g = |n: u32| format!("{{{n:08X}-0000-0000-0000-000000000000}}");

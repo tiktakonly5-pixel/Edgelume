@@ -1,4 +1,4 @@
-// The blur behind the glass. Windows makes it, we give it the exact shape of the panel
+// Blur behind the glass
 use crate::geom::*;
 use crate::gfx::*;
 use std::rc::Rc;
@@ -28,7 +28,6 @@ impl IGeometrySource2DInterop_Impl for Shape_Impl {
 }
 
 thread_local! {
-    // one per thread, it stays until the program ends
     static MAKER: Option<&'static Compositor> = make().ok();
 }
 
@@ -55,7 +54,7 @@ impl Glass {
         let c = MAKER.with(|m| *m)?;
         let go = || -> Result<Glass> {
             let on = BOOL(1);
-            // Windows 11 asks for this, 10 doesn't know it
+            // Windows 11 only
             let _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4) };
             accent(hwnd, 5);
             let to = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd, false)? };
@@ -94,11 +93,11 @@ type Key = ([i32; 10], [i32; 4], bool);
 
 pub struct Blur {
     pub hwnd: HWND,
-    // the window has this size all the time, only the shape in it moves. It never reaches into the next screen
+    // fixed window, moving shape
     pub room: RECT,
     g: Rc<Gfx>,
     glass: Option<Glass>,
-    // Windows always blurs a lot. Less than 1 lets some of the sharp picture through, 0 all of it
+    // 1 = full blur, 0 = none
     pub thick: f32,
     last: Key,
 }
@@ -115,7 +114,7 @@ impl Blur {
                 let _ = DestroyWindow(hwnd);
             }
         }
-        // the old way, it can only do whole rectangles
+        // old way, only rectangles
         let hwnd = crate::window(w!("EdgelumePart"), ex, RECT::default());
         accent(hwnd, 3);
         Blur { hwnd, room, g: g.clone(), glass: None, thick: 1.0, last: Default::default() }
@@ -155,7 +154,6 @@ impl Blur {
     }
 }
 
-// the largest rectangle that stays inside the round corners
 fn inner(r: R, rad: Rad, m: RECT) -> RECT {
     let [a, b, c, d] = rad.0;
     let part = [0.293, 0.36, 0.5][CORNER.get().min(2) as usize];

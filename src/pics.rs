@@ -1,4 +1,4 @@
-// Small pictures of files and copied images, and saving pictures as png
+// Thumbnails and png saving
 use crate::{apps, art::*, geom::*, gfx::*, live, wallpaper::*};
 use std::{
     collections::HashMap,
@@ -59,12 +59,10 @@ pub fn cut(p: &Rgba, x: u32, y: u32, w: u32, h: u32) -> Rgba {
     Rgba { w, h, px }
 }
 
-// they are read again when a panel wants them
 pub fn forget() {
     THUMBS.lock().unwrap().take();
 }
 
-// what Explorer shows for a file, none = it only has an icon
 static THUMBS: Mutex<Option<HashMap<String, Option<Arc<Rgba>>>>> = Mutex::new(None);
 
 pub fn thumb(path: &str) -> Option<Arc<Rgba>> {
@@ -92,7 +90,7 @@ pub fn thumb(path: &str) -> Option<Arc<Rgba>> {
     None
 }
 
-// a picture from the web, asked once and only kept in memory
+// only kept in memory
 pub fn web(url: &str) -> Option<Arc<Rgba>> {
     let mut t = THUMBS.lock().unwrap();
     let m = t.get_or_insert_with(HashMap::new);
@@ -117,7 +115,6 @@ pub fn web(url: &str) -> Option<Arc<Rgba>> {
     None
 }
 
-// which picture of the icon list belongs to a file, asked once per file
 pub fn icon_key(path: &str) -> String {
     thread_local!(static SEEN: std::cell::RefCell<HashMap<String, String>> = Default::default());
     SEEN.with_borrow_mut(|m| {
@@ -125,7 +122,6 @@ pub fn icon_key(path: &str) -> String {
     })
 }
 
-// the middle square of a picture, sharp in every size
 #[derive(Default)]
 pub struct Squares(HashMap<usize, (Arc<Rgba>, Rc<Art>)>);
 
@@ -144,12 +140,10 @@ impl Squares {
     }
 }
 
-// whole pictures, kept on the graphics card while a panel is open
 #[derive(Default)]
 pub struct Wholes(HashMap<usize, (Arc<Rgba>, ID2D1Bitmap1)>);
 
 impl Wholes {
-    // fills r and cuts off what is too much
     pub fn draw(&mut self, pen: &Pen, p: &Arc<Rgba>, r: R, rad: impl Into<Rad>) {
         let k = Arc::as_ptr(p) as usize;
         if !self.0.contains_key(&k) {
@@ -175,7 +169,6 @@ mod tests {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        // an odd width, so every line needs filling up
         let px: Vec<u8> = (0..7 * 5).flat_map(|i| [i as u8 * 7, 255 - i as u8, i as u8, 255]).collect();
         let a = Rgba { w: 7, h: 5, px };
         let b = png(&a).unwrap();

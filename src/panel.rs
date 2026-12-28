@@ -1,4 +1,4 @@
-// What all the bigger panels above the bar are made of
+// Shared parts of the panels
 use crate::{bar::*, custom::*, geom::*, gfx::*, icons::*, pops::*, theme::*, ui::*, widgets::*};
 use std::{
     sync::{
@@ -15,12 +15,12 @@ pub trait Panel {
     fn typing(&self) -> bool {
         false
     }
-    // tall = the most there is room for
+    // tall = max height
     fn size(&mut self, ui: &Ui, sh: &Shared, tall: f32) -> (f32, f32);
     fn draw(&mut self, ui: &mut Ui, sh: &mut Shared, th: &Theme, r: R) -> Vec<Act>;
 }
 
-// A worker that only lives while its panel is open
+// only runs while its panel is open
 pub struct Watch(Mutex<Option<Instant>>, AtomicBool);
 
 impl Watch {
@@ -59,12 +59,10 @@ impl Watch {
 pub fn title(ui: &mut Ui, th: &Theme, r: R, s: &str) {
     ui.pen.text(s, r.x + 20.0, r.y + 28.0, 15.0, 600, th.text, Al::L);
 }
-// small heading over a part of a panel
 pub fn part(ui: &mut Ui, th: &Theme, x: f32, y: f32, s: &str) {
     ui.pen.text(s, x, y, 11.5, 600, th.dim, Al::L);
 }
 
-// something clickable with a soft plate under the mouse
 pub fn glow(ui: &mut Ui, th: &Theme, k: u64, r: R, rad: f32) -> f32 {
     ui.hit(k, r);
     let h = ui.hover(k);
@@ -96,7 +94,7 @@ pub fn pill_w(ui: &Ui, s: &str) -> f32 {
     (ui.pen.tw(s, 12.0, 600) + 28.0).round()
 }
 
-// a slider without a label. Returns the new value while it is dragged
+// returns the new value
 pub fn level(ui: &mut Ui, th: &Theme, k: u64, b: R, v: f32, on: bool) -> Option<f32> {
     ui.hit(k, R::new(b.x - 9.0, b.cy() - 14.0, b.w + 18.0, 28.0));
     let h = ui.hover(k).max((ui.active == k) as u32 as f32);
@@ -128,7 +126,6 @@ pub fn level(ui: &mut Ui, th: &Theme, k: u64, b: R, v: f32, on: bool) -> Option<
     out
 }
 
-// draw part of a panel with less opacity, and without taking clicks when it is on its way out
 pub fn faded(ui: &mut Ui, a: f32, live: bool, f: impl FnOnce(&mut Ui)) {
     if a < 0.01 {
         return;
@@ -140,7 +137,6 @@ pub fn faded(ui: &mut Ui, a: f32, live: bool, f: impl FnOnce(&mut Ui)) {
     (ui.pen.alpha, ui.ghost) = (was, ghost);
 }
 
-// icon button with a name that shows up when the mouse rests on it
 #[derive(Default)]
 pub struct Tips(Option<(u64, R, String)>);
 
@@ -170,7 +166,6 @@ impl Tips {
     }
 }
 
-// a small solid plate that lies on top of a panel
 pub fn float(ui: &mut Ui, th: &Theme, r: R, rad: f32) {
     let a = ui.pen.alpha;
     ui.pen.shadow(r, rad, 16.0, 6.0, 0.5 * if th.bevel { 0.0 } else { a });
@@ -197,7 +192,7 @@ impl Sheet {
     pub fn new(at: (f32, f32), rows: Vec<Entry>) -> Sheet {
         Sheet { x: at.0, y: at.1, rows, born: Spring::at(0.0), armed: usize::MAX, gone: false }
     }
-    // false = it is gone and can be dropped
+    // false = gone
     pub fn draw(&mut self, ui: &mut Ui, th: &Theme, b: R) -> (bool, Option<MenuAct>) {
         let dt = ui.dt;
         ui.busy |= self.born.step(if self.gone { 0.0 } else { 1.0 }, if self.gone { Feel(6.5, 1.0) } else { Feel(5.0, 0.85) }, dt);
@@ -256,7 +251,7 @@ impl Sheet {
     }
 }
 
-// one line of a menu. Some(true) = do it, Some(false) = risky, ask first
+// Some(false) = ask first
 pub fn menu_row(ui: &mut Ui, th: &Theme, k: u64, q: R, m: &Entry, rad: f32, armed: bool) -> Option<bool> {
     ui.hit(k, q);
     let h = ui.hover(k);
@@ -268,7 +263,6 @@ pub fn menu_row(ui: &mut Ui, th: &Theme, k: u64, q: R, m: &Entry, rad: f32, arme
     ui.clicked(k).then(|| armed || !m.act.risky())
 }
 
-// a line with an icon that leads somewhere, at the bottom of a panel
 pub fn link(ui: &mut Ui, th: &Theme, k: u64, r: R, icon: &'static str, s: &str) -> bool {
     let h = glow(ui, th, k, r, soft(th, 0.72));
     let c = th.dim.mix(th.text, h);
@@ -288,7 +282,6 @@ pub fn flip(ui: &mut Ui, th: &Theme, k: u64, right: f32, cy: f32, on: bool, live
     ui.clicked(over)
 }
 
-// three dots that breathe while something is going on
 pub fn waiting(ui: &mut Ui, x: f32, y: f32, c: C, since: std::time::Instant) {
     let t = since.elapsed().as_secs_f32();
     for i in 0..3 {

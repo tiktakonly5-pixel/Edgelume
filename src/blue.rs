@@ -22,7 +22,7 @@ pub struct Dev {
     pub icon: &'static str,
     pub on: bool,
     pub pct: Option<u8>,
-    // only things with sound can be called back from here, the rest comes on its own
+    // only these can reconnect
     pub sound: bool,
     group: GUID,
 }
@@ -84,7 +84,7 @@ fn work() {
     *TODO.lock().unwrap() = None;
 }
 
-// every bluetooth part of the device tree: address, group, battery
+// address, group, battery
 fn nodes() -> Vec<(String, GUID, Option<u8>)> {
     let mut out = vec![];
     let key = |fmt: u128, pid| DEVPROPKEY { fmtid: GUID::from_u128(fmt), pid };
@@ -126,7 +126,7 @@ fn look() -> Vec<Dev> {
         if name.is_empty() {
             return;
         }
-        // some things are there twice, as old and as new bluetooth
+        // some are listed twice
         if let Some(o) = out.iter_mut().find(|o| o.addr == addr || o.name == name) {
             o.on |= on;
             return;
@@ -185,7 +185,6 @@ fn by_name(n: &str) -> &'static str {
     [LAPTOP, HEADPHONES, MOUSE, KEYBOARD, GAMEPAD, PHONE, BT][kind_of(n) as usize]
 }
 
-// sound ends that hang on a bluetooth device, with the group they belong to
 unsafe fn endpoints() -> Result<Vec<(GUID, IMMDevice)>> {
     let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     let all = e.EnumAudioEndpoints(eAll, DEVICE_STATE(DEVICE_STATEMASK_ALL))?;
@@ -202,7 +201,7 @@ unsafe fn endpoints() -> Result<Vec<(GUID, IMMDevice)>> {
     Ok(out)
 }
 
-// asks the driver behind the sound of a device: 0 = connect, 1 = disconnect
+// 0 = connect, 1 = disconnect
 unsafe fn call(d: &Dev, what: u32) -> bool {
     let run = || -> Result<bool> {
         let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;

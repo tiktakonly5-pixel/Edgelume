@@ -1,5 +1,5 @@
-// Answers from the web inside the search. It is the real page of Google or Bing, shown by the browser
-// engine that is part of Windows. The page is a layer over the panel, so it has the same corners and fades with it
+// Web answers in the search,
+// the real Google or Bing page in WebView2
 use crate::{apps, bar::Shared, find::{Found, Quick}, geom::*, gfx::*, icons::*, panel::*, pops::*, theme::*, ui::*, widgets::*};
 use std::{
     cell::{Cell, RefCell},
@@ -18,7 +18,7 @@ use windows::{
     },
 };
 
-// name, who answers, and the address in front of the question
+// name, address
 pub const KINDS: &[(&str, &str, &str)] = &[
     ("Off", "", ""),
     ("Google AI", "Google", "https://www.google.com/search?udm=50&q="),
@@ -26,8 +26,8 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("Bing AI", "Bing", "https://www.bing.com/copilotsearch?q="),
 ];
 
-// the page without the strip on the left, the logo, the settings and the sign in, none of it is of use here.
-// The text gets the room of the strip. If Google or Bing renames something, that part is just there again
+// Hide the logo, menus and sign-in.
+// If the page changes, they just come back
 const TIDY: &str = r#"
 if (top === self && /(^|\.)(google|bing)\./.test(location.hostname)) {
     const s = new CSSStyleSheet();
@@ -68,12 +68,11 @@ pub enum State {
     Off,
     Loading,
     Shown,
-    // the engine is missing or does not start
+    // WebView2 is missing
     NoEngine,
     NoNet,
 }
 
-// what a panel wants to have shown, in real pixels of its window
 pub struct Want {
     pub url: String,
     pub at: (f32, f32),
@@ -90,7 +89,6 @@ struct Page {
     view: ICoreWebView2,
     out: IDCompositionVisual2,
     clip: IDCompositionRectangleClip,
-    // the window it is in right now, and the layer of that window
     home: Option<(isize, IDCompositionVisual2)>,
     url: String,
     was: [f32; 6],
@@ -100,17 +98,15 @@ struct Page {
 
 thread_local! {
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
-    // the engine starts in the background and leaves the finished page here
     static MADE: RefCell<Option<ICoreWebView2CompositionController>> = const { RefCell::new(None) };
     static STATE: Cell<State> = const { Cell::new(State::Off) };
     static ASKED: Cell<bool> = const { Cell::new(false) };
-    // the page may only be opened once TIDY is in place
+    // only after TIDY is ready
     static TIDIED: Cell<bool> = const { Cell::new(false) };
     // something changed that has to be drawn
     static NEWS: Cell<bool> = const { Cell::new(false) };
     static ESC: Cell<bool> = const { Cell::new(false) };
     static CURSOR: Cell<HCURSOR> = const { Cell::new(HCURSOR(std::ptr::null_mut())) };
-    // the mouse is over the page, a button is held on it, it has the keyboard
     static OVER: Cell<bool> = const { Cell::new(false) };
     static HELD: Cell<bool> = const { Cell::new(false) };
     static KEYS: Cell<bool> = const { Cell::new(false) };
@@ -128,7 +124,7 @@ fn set(s: State) {
     NEWS.set(true);
 }
 
-// pages the answer itself is made of. Everything else opens in the real browser
+// the rest opens in the browser
 fn at_home(url: &str) -> bool {
     let Some(host) = url.strip_prefix("https://").map(|u| u.split(['/', '?', '#', ':']).next().unwrap_or("").to_lowercase()) else { return url == "about:blank" };
     let own = |name: &str| {
@@ -286,7 +282,6 @@ fn set_up(g: &Gfx, ctl: ICoreWebView2CompositionController) -> Result<Page> {
                 let Some(a) = a else { return Ok(()) };
                 let mut k = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
                 a.PermissionKind(&mut k)?;
-                // the microphone asks like in every browser, the rest has no use here
                 if k != COREWEBVIEW2_PERMISSION_KIND_MICROPHONE {
                     a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
                 }
@@ -348,8 +343,7 @@ fn set_up(g: &Gfx, ctl: ICoreWebView2CompositionController) -> Result<Page> {
     }
 }
 
-// Bing does not look at the colours of the app, it keeps its own setting in a cookie: 0 light, 1 dark.
-// The other settings in there stay as they are
+// Bing keeps dark mode in a cookie: 0 light, 1 dark
 fn with_theme(prefs: &str, dark: bool) -> String {
     let mut v: Vec<&str> = prefs.split('&').filter(|p| !p.is_empty() && !p.starts_with("WEBTHEME=")).collect();
     v.push(if dark { "WEBTHEME=1" } else { "WEBTHEME=0" });
@@ -393,7 +387,6 @@ fn open(v: ICoreWebView2, url: String, dark: bool) {
                 }
                 Ok(())
             })();
-            // with the wrong colours is still better than not at all
             go();
             Ok(())
         }));
@@ -404,7 +397,6 @@ fn open(v: ICoreWebView2, url: String, dark: bool) {
     }
 }
 
-// called with every frame of a panel that shows a page
 pub fn put(s: &Surface, input: HWND, w: Want) {
     if crate::unseen() {
         return;
@@ -432,7 +424,6 @@ pub fn put(s: &Surface, input: HWND, w: Want) {
                         let _ = r.RemoveVisual(&p.out);
                     }
                     p.base.SetParentWindow(input)?;
-                    // false and no other layer = on top of everything
                     root.AddVisual(&p.out, false, None)?;
                     p.home = Some((input.0 as isize, root.clone()));
                     p.base.SetIsVisible(true)?;
@@ -447,7 +438,6 @@ pub fn put(s: &Surface, input: HWND, w: Want) {
                 let size = (w.size.0, w.size.1, w.scale);
                 if p.size != size {
                     p.size = size;
-                    // a little smaller than in a browser, so it fits to the text of the panel
                     if let Ok(b) = p.base.cast::<ICoreWebView2Controller3>() {
                         b.SetRasterizationScale(w.scale as f64 * 0.88)?;
                     }
@@ -485,7 +475,6 @@ pub fn put(s: &Surface, input: HWND, w: Want) {
     }
 }
 
-// nothing in this window shows it any more
 pub fn hide(s: &Surface, input: HWND) {
     let gone = PAGE.with_borrow_mut(|p| {
         let Some(p) = p.as_mut().filter(|p| p.home.as_ref().is_some_and(|h| h.0 == input.0 as isize)) else { return false };
@@ -510,8 +499,8 @@ pub fn hide(s: &Surface, input: HWND) {
     }
 }
 
-// the engine needs some memory, so it leaves a minute after the last answer
-// true = the engine was let go
+// free it a minute after the last answer
+// true = freed
 pub fn tick() -> bool {
     let old = UNUSED.get().is_some_and(|t| t.elapsed().as_secs() > 60);
     if old {
@@ -539,7 +528,7 @@ pub fn end() {
     STATE.set(State::Off);
 }
 
-// Hands the mouse on to the page. True = nobody else has to know about it
+// true = the page took it
 pub fn event(input: HWND, m: u32, w: WPARAM, x: f32, y: f32) -> bool {
     if !matches!(m, WM_MOUSEFIRST..=WM_MOUSELAST | WM_MOUSELEAVE) {
         return false;
@@ -552,7 +541,6 @@ pub fn event(input: HWND, m: u32, w: WPARAM, x: f32, y: f32) -> bool {
     };
     thread_local!(static LAST: Cell<(f32, f32)> = const { Cell::new((0.0, 0.0)) });
     let wheel = matches!(m, WM_MOUSEWHEEL | WM_MOUSEHWHEEL);
-    // the wheel counts from the corner of the screen
     let (x, y) = if wheel || m == WM_MOUSELEAVE { LAST.get() } else { (x, y) };
     LAST.set((x, y));
     let (px, py) = (x - at[0], y - at[1]);
@@ -588,7 +576,6 @@ pub fn event(input: HWND, m: u32, w: WPARAM, x: f32, y: f32) -> bool {
     }
 }
 
-// a menu or list of the page is under the mouse, it is a window of its own
 pub fn menu_of(input: HWND) -> bool {
     if !PAGE.with_borrow(|p| p.is_some()) {
         return false;
@@ -608,9 +595,7 @@ pub fn cursor() -> Option<HCURSOR> {
 
 #[derive(Default)]
 pub struct Answer {
-    // the question on the page, empty = closed
     q: String,
-    // stays on the page while that fades out
     last: String,
 }
 
@@ -619,7 +604,7 @@ fn clock() -> f32 {
     if crate::unseen() { 0.0 } else { T.get_or_init(Instant::now).elapsed().as_secs_f32() }
 }
 
-// A button for the question, below everything else. Nothing is sent before it is pressed
+// nothing is sent before the click
 pub fn offer(mut v: Vec<Found>, sh: &Shared, q: &str) -> Vec<Found> {
     if sh.cfg.answers > 0 && !v.is_empty() {
         let q = q.trim().to_string();
@@ -630,7 +615,6 @@ pub fn offer(mut v: Vec<Found>, sh: &Shared, q: &str) -> Vec<Found> {
 pub fn who(sh: &Shared) -> &'static str {
     KINDS[(sh.cfg.answers as usize).min(KINDS.len() - 1)].0
 }
-// where the search in the browser is in that list
 pub fn browser(v: &[Found]) -> Option<usize> {
     v.iter().position(|f| matches!(f, Found::Do { act: Quick::Web(_), .. }))
 }
@@ -646,7 +630,6 @@ impl Answer {
     pub fn close(&mut self) {
         self.q.clear();
     }
-    // the text in the search field is another one
     pub fn typed(&mut self, q: &str) {
         if q.trim() != self.q {
             self.close();
@@ -661,7 +644,6 @@ impl Answer {
         }
     }
 
-    // done = its panel has reached its size
     pub fn draw(&mut self, ui: &mut Ui, sh: &mut Shared, th: &Theme, r: R, done: bool) -> Vec<Act> {
         let mut acts = vec![];
         let kind = KINDS[(sh.cfg.answers as usize).clamp(1, KINDS.len() - 1)];
@@ -705,7 +687,6 @@ impl Answer {
             }
         }
         ui.pen.alpha = was;
-        // over what is below, so nothing there lights up
         ui.hit(id("ans-page"), p);
 
         let shown = ui.go(id("ans-in"), (s == State::Shown && done) as u32 as f32, Feel(4.5, 1.0));

@@ -1,4 +1,4 @@
-// The Steam games on this PC, read from the lists Steam keeps next to them
+// Steam games on this PC
 use crate::{bar::Shared, geom::*, gfx::*, icons::*, live::*, logos::STEAM, panel::*, pics, pops::MenuAct, theme::*, ui::*, widgets::*};
 use std::{
     path::{Path, PathBuf},
@@ -48,7 +48,7 @@ fn running() -> u32 {
     v
 }
 
-// all "key" "value" lines of Steam's own format
+// "key" "value" lines
 fn pairs(s: &str) -> impl Iterator<Item = (String, String)> + '_ {
     s.lines().filter_map(|l| {
         let mut p = l.trim().strip_prefix('"')?.splitn(2, '"');
@@ -74,7 +74,6 @@ fn game(manifest: &str) -> Option<Game> {
     (g.id != 0 && !g.name.is_empty() && ready && !tool).then_some(g)
 }
 
-// the tall picture from Steam's own store of pictures
 fn cover(home: &Path, id: u32) -> Option<String> {
     let d = home.join("appcache/librarycache").join(id.to_string());
     let names = ["library_600x900.jpg", "library_capsule.jpg"];
@@ -220,7 +219,6 @@ pub fn tip(s: &Steam) -> String {
     }
 }
 
-// a name somebody typed -> number of a game on this PC
 pub fn id_of(name: &str) -> Option<u32> {
     let low = name.to_lowercase();
     let g = read().games;
@@ -244,7 +242,6 @@ mod tests {
         let p: Vec<_> = pairs("\"0\"\n{\n\t\"path\"\t\t\"D:\\\\Games\\\\Steam\"\n}").collect();
         assert_eq!(p, vec![("path".to_string(), "D:\\Games\\Steam".to_string())]);
     }
-    // the games of this PC: only counts, no names
     #[test]
     #[ignore]
     fn real_games() {

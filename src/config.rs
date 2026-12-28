@@ -23,7 +23,7 @@ pub struct City {
 #[serde(default)]
 pub struct Config {
     pub enabled: bool,
-    // the welcome screen is only for the first start
+    // false on the first start
     pub met: bool,
     pub theme: String,
     pub icons: String,
@@ -32,11 +32,11 @@ pub struct Config {
     pub blur: f32,
     pub all_screens: bool,
     pub full_width: bool,
-    // where the bar and its tiles sit: 0 left, 1 middle, 2 right
+    // 0 left, 1 middle, 2 right
     pub side: u8,
     pub fill: bool,
     pub autohide: bool,
-    // over full screen programs when the mouse is free: 0 never, 1 in games, 2 always
+    // 0 never, 1 in games, 2 always
     pub free: u8,
     pub seconds: bool,
     pub h24: bool,
@@ -56,32 +56,30 @@ pub struct Config {
     pub items: Vec<String>,
     pub pins: Vec<Pin>,
     pub imported: bool,
-    // our own Start panel instead of the one from Windows
     pub own_start: bool,
     pub start_pins: Vec<Pin>,
     pub start_imported: bool,
     // show files that were opened lately
     pub recent: bool,
-    // remember what is copied, off until the user wants it
     pub clips: bool,
     // Win + V opens our clipboard
     pub clip_key: bool,
-    // who answers questions in the search: number in web::KINDS, 0 = nobody
+    // web::KINDS, 0 = off
     pub answers: u8,
     // the song tile moves with the sound
     pub beat: bool,
     // tells about new versions
     pub updates: bool,
-    // ms until the same app icon can be clicked again
+    // ms between clicks on an icon
     pub pause: f32,
-    // how windows travel into their icon: 0 not at all, 1 to 3 = warp::KINDS
+    // 0 = off, else warp::KINDS
     pub fly: u8,
     pub fly_ms: f32,
     pub fly_back: bool,
     pub fly_back_ms: f32,
     pub fly_pace: u8,
     pub fly_bend: f32,
-    // everything that was changed under Customize, and the looks that were kept
+    // Customize settings and saved looks
     pub custom: crate::custom::Custom,
     pub looks: Vec<crate::custom::Kept>,
     #[serde(default)]
@@ -187,7 +185,7 @@ impl Default for Config {
     }
 }
 
-// %LOCALAPPDATA%\Edgelume. The first versions had a folder next to the program, that one moves over
+// %LOCALAPPDATA%\Edgelume. Moves the old data folder there
 pub fn dir() -> PathBuf {
     static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
@@ -208,7 +206,7 @@ fn settle(near: &Path, new: &Path) -> PathBuf {
     if new.join("config.json").exists() || !ours(near) {
         return new.into();
     }
-    // the bar and the settings can start at the same time
+    // bar and settings can start together
     let one = unsafe { CreateMutexW(None, false, windows::core::w!("EdgelumeMove")) }.ok();
     if let Some(m) = one {
         unsafe { WaitForSingleObject(m, 20_000) };
@@ -216,12 +214,12 @@ fn settle(near: &Path, new: &Path) -> PathBuf {
     let mut at = new.to_path_buf();
     if !new.join("config.json").exists() && ours(near) {
         let _ = new.parent().map(std::fs::create_dir_all);
-        // only works when nothing is there yet and it's the same disk
+        // fast way, same disk only
         if std::fs::rename(near, new).is_err() {
             if copy(near, new).is_ok() {
                 let _ = std::fs::remove_dir_all(near);
             } else {
-                // next time then, the old ones are still complete
+                // keep the old one, try next time
                 let _ = std::fs::remove_file(new.join("config.json"));
                 at = near.into();
             }
@@ -235,7 +233,7 @@ fn settle(near: &Path, new: &Path) -> PathBuf {
     }
     at
 }
-// config.json goes last: once it's there, all the others are too
+// config.json last, so it's complete
 fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     let mut last = None;
@@ -243,7 +241,7 @@ fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
         let e = e?;
         let t = to.join(e.file_name());
         if e.file_type()?.is_dir() {
-            // what the browser part keeps can be in use, and it makes a new one
+            // can be in use, not important
             let r = copy(&e.path(), &t);
             if e.file_name() != "web" {
                 r?;
@@ -263,7 +261,6 @@ fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-// small lists the bar keeps for itself, next to the settings
 pub fn read<T: DeserializeOwned + Default>(name: &str) -> T {
     std::fs::read(dir().join(name)).ok().and_then(|s| serde_json::from_slice(&s).ok()).unwrap_or_default()
 }
@@ -280,7 +277,7 @@ impl Config {
     pub fn load() -> Config {
         std::fs::read_to_string(dir().join("config.json")).ok().and_then(|s| serde_json::from_str::<Config>(&s).ok()).unwrap_or_else(Config::fresh).newer()
     }
-    // the first start: the default widgets, and how they look
+    // defaults for new users
     pub fn fresh() -> Config {
         let mut c = Config { icons: "color".into(), met: false, ..Config::default() };
         for (k, v) in [("face.search", 1.0), ("face.weather", 2.0), ("face.clock", 1.0), ("coat.steam", 1.0), ("coat.tools", 1.0), ("icon.size", 31.0)] {
@@ -317,8 +314,7 @@ impl Config {
     }
 }
 
-// Windows knows the time zone, and its ICU library knows a city for it.
-// Coordinates are looked up later by the weather service.
+// guess the city from the time zone
 fn city_from_timezone() -> City {
     unsafe {
         let mut t = DYNAMIC_TIME_ZONE_INFORMATION::default();
@@ -373,12 +369,11 @@ mod tests {
             assert_eq!(settle(&near, &new), new);
             assert_eq!((get(new.join("config.json")).as_str(), get(new.join("notes.json")).as_str(), get(new.join("web").join("a").join("b.txt")).as_str()), (good, "mine", "deep"));
             assert!(!near.exists());
-            // later a second folder next to the program changes nothing
             put(near.join("config.json"), r#"{"theme": "paper", "items": []}"#);
             assert_eq!((settle(&near, &new), get(new.join("config.json"))), (new.clone(), good.to_string()));
             assert!(near.exists());
         }
-        // somebody else's folder with the same name stays
+        // not ours, leave it
         let (near, new) = (top.join("other").join("data"), top.join("other").join("app").join("Edgelume"));
         put(near.join("config.json"), r#"{"name": "a game"}"#);
         assert_eq!(settle(&near, &new), new);
@@ -392,9 +387,7 @@ mod tests {
         let want = ["start", "search", "weather", "steam", "clock", "tools", "tray"];
         assert_eq!(c.items, want.into_iter().filter(|w| *w != "steam" || crate::steam::here()).collect::<Vec<_>>());
         assert_eq!((c.theme.as_str(), c.icons.as_str()), ("liquid", "color"));
-        // they see the welcome screen, people who have used it for a while don't
         assert!(!c.met && serde_json::from_str::<Config>("{}").unwrap().met);
-        // the names have to exist, or they are thrown away
         assert_eq!(c.custom.clone().clean(), c.custom);
     }
 

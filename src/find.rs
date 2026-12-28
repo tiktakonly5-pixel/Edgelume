@@ -1,4 +1,4 @@
-// Search: apps, Windows settings, files, sums and small commands
+// Search: apps, settings, files, maths
 use crate::{apps, bar::*, geom::*, gfx::*, grab::Tool, icons::*, live::*, notes, panel::*, pops::*, theme::*, tools, ui::*, units, web, widgets::*};
 use std::{
     path::{Path, PathBuf},
@@ -60,7 +60,7 @@ impl Quick {
     }
 }
 
-// Windows settings pages: name, other words for it, icon, address
+// name, other words, icon, address
 const PAGES: &[(&str, &str, &str, &str)] = &[
     ("Windows Update", "check updates", RESTART, "ms-settings:windowsupdate"),
     ("Display", "screen resolution monitor scale brightness hdr", MONITOR, "ms-settings:display"),
@@ -117,7 +117,7 @@ const PAGES: &[(&str, &str, &str, &str)] = &[
     ("Disk Management", "partition format drive", DISK, "diskmgmt.msc"),
 ];
 
-// our own tools: name, what people may type for it, icon
+// name, other words, icon
 const TOOLBOX: &[(&str, &str, &str, Quick)] = &[
     ("Copy text from the screen", "copy text|text from screen|ocr|scan text|read text|extract text", SCAN, Quick::Tool(Tool::Text)),
     ("Pick a colour from the screen", "pick a colour|pick a color|colour picker|color picker|eyedropper|hex", DROPPER, Quick::Tool(Tool::Colour)),
@@ -153,7 +153,7 @@ static READING: AtomicBool = AtomicBool::new(false);
 
 const SKIP: &[&str] = &["node_modules", "target", "__pycache__", "venv", "env", "site-packages", "appdata", "cache", "caches", "obj", "library"];
 
-// remembers the names of the user's files, in the background and only when search is used
+// file names, read in the background
 pub fn learn_files() {
     if crate::testing() || FILES.lock().unwrap().made.is_some_and(|m| m.elapsed().as_secs() < 600) || READING.swap(true, Ordering::Relaxed) {
         return;
@@ -171,7 +171,7 @@ pub fn learn_files() {
     });
 }
 
-// after this time the names are read again anyway
+// read again after this
 pub fn forget() {
     let mut f = FILES.lock().unwrap();
     if f.made.is_some_and(|m| m.elapsed().as_secs() >= 600) {
@@ -179,7 +179,7 @@ pub fn forget() {
     }
 }
 
-// level by level, so files that are easy to reach come first
+// nearby files first
 fn walk(roots: &[PathBuf], most: usize) -> Files {
     let mut f = Files { made: Some(Instant::now()), ..Default::default() };
     let mut todo: std::collections::VecDeque<(PathBuf, u32)> = roots.iter().map(|r| (r.clone(), 0)).collect();
@@ -192,7 +192,7 @@ fn walk(roots: &[PathBuf], most: usize) -> Files {
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
             let (Ok(m), name) = (e.metadata(), e.file_name().to_string_lossy().into_owned()) else { continue };
             use std::os::windows::fs::MetadataExt;
-            // hidden and system things, links, and the like
+            // skip hidden and system files
             if name.starts_with(['.', '~', '$']) || m.file_attributes() & 0x406 != 0 {
                 continue;
             }
@@ -296,21 +296,19 @@ pub fn search(q: &str, most: usize) -> Vec<Found> {
             .iter()
             .filter_map(|s| {
                 let short = || low.len() > 1 && s.low.split_whitespace().filter_map(|w| w.chars().next()).collect::<String>().starts_with(&low);
-                // the program itself goes before everything that only has the word in its name
+                // exact name first
                 if s.exe == low.strip_suffix(".exe").unwrap_or(&low) {
                     return Some((-10_000 + s.low.chars().count() as i32, s.clone()));
                 }
                 let k = fits_flat(&s.low, &low).or_else(|| (low.len() > 2 && s.exe.starts_with(&low)).then_some(2)).or_else(|| short().then_some(3))?;
-                // apps that are used a lot move up
+                // often used first
                 let used = ((s.runs as f32 + 1.0).log2() * 22.0) as i32;
                 Some((k * 60 + s.low.chars().count() as i32 - used, s.clone()))
             })
             .collect()
     });
     hits.sort_by_key(|h| h.0);
-    // tools of Windows that are not in the app list, like ipconfig or services.msc
     if hits.first().is_none_or(|h| h.0 > -5000) && low != "edgelume" {
-        // a program that registered itself is mostly in the list already, under its real name
         let own = |p: &str| p.to_lowercase().starts_with(&std::env::var("SystemRoot").unwrap_or_default().to_lowercase());
         if let Some((name, path)) = apps::typed(&low).filter(|t| hits.is_empty() || own(&t.1)) {
             hits.insert(0, (-5000, apps::StartApp { low: name.to_lowercase(), name, path, runs: 0, exe: low.clone() }));
@@ -326,7 +324,6 @@ pub fn search(q: &str, most: usize) -> Vec<Found> {
     pages.sort_by_key(|p| p.0);
     let left = most.saturating_sub(out.len() + 1);
     let files = if low.chars().count() > 1 { find_files(&low, left) } else { vec![] };
-    // every kind gets some room, and the rest is filled up with what is there
     let np = pages.len().min(3).min(left / 3);
     let nf = files.len().min((left - np) / 2);
     let na = hits.len().min(left - np - nf);
@@ -482,7 +479,7 @@ impl Panel for Search {
                 VK_DOWN | VK_TAB | VK_UP if self.ans.on() => {}
                 VK_DOWN | VK_TAB if n > 0 => self.sel = (self.sel + 1) % n,
                 VK_UP if n > 0 => self.sel = (self.sel + n - 1) % n,
-                // like in Windows: with Ctrl and Shift as administrator
+                // Ctrl + Shift = admin
                 VK_RETURN if k & (CTRL | SHIFT) == CTRL | SHIFT => {
                     if let Some(Found::App { path, .. }) = self.found.get(self.sel) {
                         acts.push(Act::Menu(MenuAct::RunAs(path.clone())));
@@ -536,7 +533,6 @@ impl Panel for Search {
     }
 }
 
-// + - * / ^ % and brackets
 fn math(s: &str) -> Option<String> {
     let s: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).map(|c| if c == ',' { '.' } else { c }).collect();
     if !s.iter().any(|c| c.is_ascii_digit()) || !s.iter().skip(1).any(|c| "+-*/^%x".contains(*c)) {

@@ -104,7 +104,7 @@ pub fn msg_id(name: PCWSTR) -> u32 {
     unsafe { RegisterWindowMessageW(name) }
 }
 
-// how big Windows draws things here, 96 dpi = 1. Tests can ask for another one
+// 96 dpi = 1
 pub fn scale_of(dpi: u32) -> f32 {
     #[cfg(debug_assertions)]
     if let Some(k) = std::env::var("EDGELUME_DPI").ok().and_then(|v| v.parse().ok()) {
@@ -113,7 +113,7 @@ pub fn scale_of(dpi: u32) -> f32 {
     dpi as f32 / 96.0
 }
 
-// "real" shows the real networks and devices, but clicks still do nothing
+// "real" = real data, clicks do nothing
 pub fn testing() -> bool {
     std::env::var("EDGELUME_TEST").is_ok_and(|v| v != "real")
 }
@@ -125,12 +125,12 @@ pub fn dry_run() -> bool {
     harmless()
 }
 
-// tests that draw in memory and never show a window
+// draw in memory only
 pub fn unseen() -> bool {
     cfg!(debug_assertions) && std::env::var("EDGELUME_TEST").is_ok_and(|v| v == "unseen")
 }
 
-// test runs only note what a click would have done, nothing on the PC changes
+// tests only write down the click
 pub fn dry(what: &str) -> bool {
     if harmless() {
         use std::io::Write;
@@ -141,7 +141,7 @@ pub fn dry(what: &str) -> bool {
     harmless()
 }
 
-// where everything clickable is, for the test scripts
+// clickable boxes, for tests
 #[cfg(debug_assertions)]
 pub fn hits<'a>(tiles: impl Iterator<Item = (&'a str, geom::R)>, all: &[(geom::R, u64)]) {
     if !harmless() && std::env::var("EDGELUME_TWICE").is_err() || std::env::var_os("EDGELUME_LOG").is_some() || std::env::var_os("EDGELUME_QUIET").is_some() {
@@ -162,7 +162,7 @@ extern "system" fn wnd(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         match m {
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
             WM_ENDSESSION if w.0 != 0 => {
-                // signing out: Explorer still writes down where the icons are, so don't make it move them now
+                // signing out, don't move icons now
                 if l.0 as u32 & ENDSESSION_CLOSEAPP != 0 {
                     taskbar::restore();
                 } else {
@@ -171,7 +171,7 @@ extern "system" fn wnd(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 }
                 return LRESULT(0);
             }
-            // black counts as see-through for the blur windows
+            // black = see-through
             WM_ERASEBKGND => {
                 let mut r = RECT::default();
                 let _ = GetClientRect(h, &mut r);
@@ -179,7 +179,6 @@ extern "system" fn wnd(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 return LRESULT(1);
             }
             WM_PAINT => return DefWindowProcW(h, m, w, l),
-            // links and text on the answer page have their own mouse pointer
             WM_SETCURSOR => {
                 if let Some(c) = web::cursor() {
                     SetCursor(Some(c));
@@ -231,7 +230,6 @@ pub fn open_settings() {
         let _ = std::process::Command::new(e).spawn();
     }
 }
-// the settings where the look of one widget is picked
 pub fn open_style(n: usize) {
     if dry("settings, style") {
         return;
@@ -271,7 +269,6 @@ fn main() {
         return;
     }
     if has("--restore") {
-        // a running bar would only hide it again
         let mut c = Config::load();
         if c.enabled {
             c.enabled = false;
@@ -337,7 +334,7 @@ fn make_bars(sh: &Shared) -> Vec<Bar> {
 
 static mut FRONT: bool = true;
 
-// Tests: what took how long, EDGELUME_TRACE = the file for it
+// timing for tests, EDGELUME_TRACE = file
 #[cfg(debug_assertions)]
 pub fn trace(what: &str, from: Instant, more: f32) {
     use std::io::Write;
@@ -349,7 +346,7 @@ pub fn trace(what: &str, from: Instant, more: f32) {
 #[cfg(not(debug_assertions))]
 pub fn trace(_: &str, _: Instant, _: f32) {}
 
-// The window in front fills the whole screen now, or stopped doing that: look at once, not at the next round
+// full screen changed, check now
 static mut WHOLE: bool = false;
 unsafe extern "system" fn on_size(_: HWINEVENTHOOK, _: u32, h: HWND, what: i32, _: i32, _: u32, _: u32) {
     if what != 0 || h != GetForegroundWindow() {
@@ -381,7 +378,6 @@ unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _:
 }
 
 fn in_use(host: HWND) -> HWND {
-    // a hidden desktop has no window in use, so a test names one
     if cfg!(debug_assertions) && std::env::var_os("EDGELUME_TWICE").is_some() {
         let f = unsafe { GetPropW(host, w!("front")) };
         if !f.is_invalid() {
@@ -391,12 +387,10 @@ fn in_use(host: HWND) -> HWND {
     unsafe { GetForegroundWindow() }
 }
 
-// where the mouse is, if it shows and nothing holds it
 fn free_mouse(host: HWND) -> Option<POINT> {
     let mut i = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
     let mut r = RECT::default();
     unsafe {
-        // a hidden desktop has no mouse either: 1 = held, else where it is + 2
         if cfg!(debug_assertions) && std::env::var_os("EDGELUME_TWICE").is_some() {
             match GetPropW(host, w!("mouse")).0 as isize {
                 0 => {}
@@ -410,7 +404,7 @@ fn free_mouse(host: HWND) -> Option<POINT> {
     }
 }
 
-// true = another bar takes over, leave the Windows taskbar hidden
+// true = another bar takes over
 fn run_bar(preview: bool) -> Result<bool> {
     unsafe {
         let _one = CreateMutexW(None, true, w!("EdgelumeBarOne"))?;
@@ -436,7 +430,7 @@ fn run_bar(preview: bool) -> Result<bool> {
         std::thread::sleep(Duration::from_millis(60));
         sh.refresh();
         let mut bars = make_bars(&sh);
-        // something was picked in the settings while we were starting
+        // settings changed while starting
         if Config::load() != sh.cfg {
             tell(w!("EdgelumeBar"), w!("EdgelumeReload"));
         }
@@ -497,7 +491,6 @@ fn run_bar(preview: bool) -> Result<bool> {
             for e in events() {
                 if e.msg == live::WM_LIVE {
                     sh.refresh();
-                    // 1 = only numbers that no tile shows
                     bars.iter_mut().filter(|b| e.w.0 != 1 || b.pop.is_some()).for_each(|b| b.dirty = true);
                 } else if e.msg == stop {
                     sh.quit = true;
@@ -534,7 +527,7 @@ fn run_bar(preview: bool) -> Result<bool> {
                 } else if e.msg == keys::WM_AWAY && e.hwnd == host {
                     bars.iter_mut().filter(|b| b.busy_pop()).for_each(|b| b.close_pop());
                 } else if e.msg == created && !preview {
-                    // Explorer has a new taskbar, and knows nothing about the space we need
+                    // Explorer restarted
                     taskbar::watch();
                     taskbar::hide();
                     for b in &mut bars {
@@ -638,14 +631,12 @@ fn run_bar(preview: bool) -> Result<bool> {
             trace("events", at, 0.0);
             #[cfg(debug_assertions)]
             {
-                // a test says which window goes away or comes back
                 let h = GetPropW(host, w!("fly")).0 as isize;
                 if h != 0 {
                     let _ = RemovePropW(host, w!("fly"));
                     trace("click", Instant::now(), IsIconic(HWND(h as _)).as_bool() as u32 as f32);
                     if IsIconic(HWND(h as _)).as_bool() { apps::back(h) } else { apps::away(h) }
                 }
-                // the same as a click on its icon
                 let h = GetPropW(host, w!("tap")).0 as isize;
                 if h != 0 {
                     let _ = RemovePropW(host, w!("tap"));
@@ -657,7 +648,6 @@ fn run_bar(preview: bool) -> Result<bool> {
                 }
             }
             let at = Instant::now();
-            // before anything slow, a window that just went away would leave a hole
             let over: Vec<HWND> = bars.iter().map(|b| b.hwnd).collect();
             let arrived = fly.step(&sh, &over, &|w, m| {
                 let key = sh.wins.iter().find(|x| x.hwnd == w).map(|x| x.key.clone()).unwrap_or_default();
@@ -685,7 +675,7 @@ fn run_bar(preview: bool) -> Result<bool> {
                 bars.iter_mut().for_each(|b| b.mouse_free(&sh, at));
             }
 
-            // nothing may cover the bar, look more often while it is in use
+            // stay on top
             let used = bars.iter().any(|b| b.busy_pop() || b.ui.inside || b.drag.is_some());
             if FRONT || top.elapsed().as_millis() > if used { 40 } else { 200 } {
                 top = Instant::now();
@@ -704,7 +694,6 @@ fn run_bar(preview: bool) -> Result<bool> {
                 if !mine && sh.active != f.0 as isize {
                     sh.active = f.0 as isize;
                     sh.used(sh.active);
-                    // windows that opened while the bar was starting were never announced
                     apps::scan();
                     watch_size(f, &mut sizes);
                     if let Some(w) = sh.wins.iter().find(|w| w.hwnd == sh.active) {
@@ -735,7 +724,6 @@ fn run_bar(preview: bool) -> Result<bool> {
                 }
                 for b in &mut bars {
                     b.check(&sh, f, trip);
-                    // workers behind a panel stop when it isn't drawn for a while
                     b.dirty |= b.busy_pop();
                 }
                 if let Some(t) = sh.cw.tick(&sh.cfg) {
@@ -877,7 +865,7 @@ fn run_bar(preview: bool) -> Result<bool> {
             waits.extend(fly.wait());
             let t = if list.is_open() && !list.f.on { 10 } else if !waits.is_empty() { 100 } else if soon { 30 } else if game { 50 } else { (1001 - widgets::now().wMilliseconds as u32).min(250) };
             let r = MsgWaitForMultipleObjectsEx(Some(&waits), t, QS_ALLINPUT, MWMO_INPUTAVAILABLE).0 as usize;
-            // the wait uses up the signal, so remember it
+            // this eats the signal
             if let Some(b) = who.get(r).and_then(|i| bars.get_mut(*i)) {
                 b.ready = true;
             } else if let Some(h) = waits.get(r) {
@@ -898,7 +886,6 @@ fn run_bar(preview: bool) -> Result<bool> {
     }
 }
 
-// a key opens or closes a panel, over the first tile that is there
 fn key_panel(bars: &mut [Bar], sh: &mut Shared, kind: widgets::PopKind, over: &[&str]) {
     let open = bars.iter().any(|b| b.pop.as_ref().is_some_and(|p| p.kind() == Some(kind)));
     bars.iter_mut().filter(|b| b.busy_pop()).for_each(|b| b.close_pop());
@@ -907,7 +894,6 @@ fn key_panel(bars: &mut [Bar], sh: &mut Shared, kind: widgets::PopKind, over: &[
     }
     let m = unsafe {
         let mut i = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        // Start comes where the mouse is, what gets pasted belongs to the window in use
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
         let m = if kind == widgets::PopKind::Start { MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY) } else { MonitorFromWindow(HWND(sh.active as _), MONITOR_DEFAULTTOPRIMARY) };
@@ -930,7 +916,7 @@ fn ding(sh: &Shared) {
     }
 }
 
-// text from the clipboard list goes into the window that had the keyboard before
+// paste into the window from before
 fn paste(bars: &[Bar], sh: &mut Shared) {
     let Some(t) = sh.paste else { return };
     let f = unsafe { GetForegroundWindow() };
@@ -939,7 +925,7 @@ fn paste(bars: &[Bar], sh: &mut Shared) {
         sh.paste = None;
     } else if !held && t.elapsed().as_millis() > 70 && (testing() || !f.is_invalid() && !bars.iter().any(|b| b.input == f)) {
         sh.paste = None;
-        // on the desktop it would make copies of files
+        // would copy files on the desktop
         if f != unsafe { GetShellWindow() } && !matches!(apps::class(f).as_str(), "WorkerW" | "Progman") {
             tap(&[VK_CONTROL, VK_V]);
         }
@@ -960,7 +946,7 @@ fn use_tool(g: &std::rc::Rc<Gfx>, bars: &mut [Bar], t: grab::Tool) {
     }
 }
 
-// keeps the bars alive while Windows drags our files around
+// keep drawing during a drag
 fn drag_tick(bars: &mut [Bar], sh: &mut Shared) {
     let mut p = POINT::default();
     unsafe {
@@ -988,7 +974,6 @@ struct Carry {
     over: bool,
     // the shelf was opened by this drag
     opened: bool,
-    // the app under the mouse, and since when
     app: Option<(String, Instant)>,
 }
 
@@ -1024,14 +1009,13 @@ impl Carry {
         if o.dropped {
             if !app.as_ref().is_some_and(|k| shelf::open_with(&sh.path_of(k), &o.files)) {
                 shelf::add(&o.files);
-                // stays open to show that they are there
                 self.opened = false;
                 show_shelf(b, sh);
             }
             return;
         }
         if let Some(k) = app {
-            // resting on an app brings its window, to drop the files in there
+            // hover an app to open it
             if self.app.as_ref().is_none_or(|a| a.0 != k) {
                 self.app = Some((k, Instant::now()));
             } else if self.app.as_ref().is_some_and(|a| a.1.elapsed().as_millis() > 550) {
@@ -1058,7 +1042,6 @@ fn show_shelf(b: &mut Bar, sh: &Shared) -> bool {
     closed
 }
 
-// after typing in a panel the keyboard goes back to the window that had it
 fn give_back(bars: &mut [Bar], sh: &Shared) {
     for b in bars {
         if b.back.is_some_and(|t| t <= Instant::now()) {

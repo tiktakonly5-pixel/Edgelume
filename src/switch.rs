@@ -1,4 +1,4 @@
-// Our own Alt + Tab: live pictures of all windows, the last used one first
+// Alt + Tab with live previews
 use crate::{apps, bar::*, custom::*, float::*, geom::*, keys, pops::*, theme::*, thumbs, ui::*, Ev};
 use std::{sync::atomic::Ordering::Relaxed, time::Instant};
 use windows::{
@@ -24,11 +24,10 @@ pub struct Switch {
     room: (f32, f32),
     born: Spring,
     mouse: POINT,
-    // closes by itself, for a look at it from the settings
     until: Option<Instant>,
 }
 
-// where the cards go: as big as possible, in as many rows as needed. Gives their boxes and the size of all of it
+// biggest cards that fit
 fn lay(shapes: &[f32], room: (f32, f32), most: f32, gap: f32) -> (Vec<R>, f32, f32) {
     let mut h = most;
     loop {
@@ -48,7 +47,6 @@ fn lay(shapes: &[f32], room: (f32, f32), most: f32, gap: f32) -> (Vec<R>, f32, f
         let long = |r: &[f32]| r.iter().sum::<f32>() + gap * r.len().saturating_sub(1) as f32;
         let high = rows.len() as f32 * (tall + gap) - gap;
         if high <= room.1 || h <= 60.0 {
-            // even rows look better than one lonely window at the end
             let mut most = (long(&wide) / rows.len() as f32).max(wide.iter().copied().fold(0.0, f32::max));
             while most < room.0 {
                 let v = split(most);
@@ -73,7 +71,6 @@ fn lay(shapes: &[f32], room: (f32, f32), most: f32, gap: f32) -> (Vec<R>, f32, f
     }
 }
 
-// the card above or below: the one whose middle is closest
 fn beside(cards: &[R], at: usize, down: bool) -> usize {
     let c = cards[at];
     let far = |r: &R| (r.y - c.y).abs() * 100.0 + (r.cx() - c.cx()).abs();
@@ -111,7 +108,6 @@ impl Switch {
             keys::SWITCH.store(false, Relaxed);
             return;
         }
-        // from the desktop the first window is already another one
         let first = (list[0].hwnd == front.0 as isize) as usize;
         self.at = if back { list.len() - 1 } else { first.min(list.len() - 1) };
         self.list = list.into_iter().map(|w| (thumbs::shape(w.hwnd), w)).map(|(s, w)| (w, s.0 / s.1)).collect();
@@ -179,7 +175,7 @@ impl Switch {
         self.open
     }
 
-    // a quick tap changes the window without showing anything
+    // quick tap, no list
     pub fn wants(&self) -> bool {
         let old = self.f.on && self.f.last.elapsed().as_millis() > 100;
         (self.f.dirty || old) && (self.f.on || self.open && self.from.elapsed().as_millis() > 90)
@@ -190,7 +186,6 @@ impl Switch {
     }
 
     pub fn event(&mut self, e: &Ev) {
-        // a click next to the panel closes it
         if self.f.mouse(e) && e.msg == WM_LBUTTONUP && self.f.ui.click == 0 && self.f.ui.hot == 0 {
             self.cancel();
         }
@@ -202,7 +197,6 @@ impl Switch {
         if self.until.is_some_and(|t| Instant::now() > t) {
             self.cancel();
         }
-        // windows can close while the list is there
         if self.open {
             let was = self.list.len();
             self.list.retain(|w| crate::testing() || unsafe { IsWindow(Some(HWND(w.0.hwnd as _))).as_bool() && IsWindowVisible(HWND(w.0.hwnd as _)).as_bool() });
@@ -217,7 +211,7 @@ impl Switch {
         let (pw, ph) = (w + pad, h + pad);
         let (fw, fh) = (pw + AIR * 2.0, ph + AIR * 2.0);
         let k = self.f.ui.scale;
-        // it never gets smaller while it is open, so nothing jumps
+        // never shrink while open
         let (ow, oh) = if self.f.on { (self.f.surf.w as f32 / k, self.f.surf.h as f32 / k) } else { (0.0, 0.0) };
         let (fw, fh) = (fw.max(ow), fh.max(oh));
         self.f.place((self.room.0 - fw) / 2.0, (self.room.1 - fh) / 2.0, fw, fh);
@@ -301,10 +295,8 @@ mod tests {
     #[test]
     fn rows() {
         let room = (2180.0, 1130.0);
-        // a few windows stay in one row with big pictures
         let (v, w, h) = lay(&[1.78, 1.78, 0.6], room, 240.0, 0.0);
         assert!(v.iter().all(|r| r.y == 0.0) && h == 288.0 && w <= room.0);
-        // many still fit, none of them over another
         for n in 1..70 {
             let s: Vec<f32> = (0..n).map(|i| [1.78, 1.2, 0.5, 2.6][i % 4]).collect();
             let (v, w, h) = lay(&s, room, 240.0, 0.0);

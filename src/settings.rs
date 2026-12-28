@@ -21,7 +21,6 @@ mod tune;
 mod welcome;
 
 const TOP: f32 = 46.0;
-// numbers of the pages that are more than a list
 const TUNE: usize = 2;
 const PAGES: [(&str, &str); 9] = [("General", HOME), ("Look", PALETTE), ("Customize", BRUSH), ("Widgets", GRID), ("Apps and services", USER), ("AI", ASK), ("Behaviour", SLIDERS), ("Animations", POUR), ("About", INFO)];
 
@@ -57,7 +56,7 @@ thread_local! {
 extern "system" fn wnd(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match m {
-            // no system frame, but keep its shadow, snapping and animations
+            // no frame, but shadow and snapping
             WM_NCCALCSIZE if w.0 != 0 => {
                 if IsZoomed(h).as_bool() {
                     let d = GetDpiForWindow(h);
@@ -115,7 +114,7 @@ extern "system" fn wnd(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut t);
             }
-            // moving and resizing run their own loop, so draw from here
+            // draw here while resizing
             WM_ENTERSIZEMOVE => {
                 SetTimer(Some(h), 1, 5, None);
             }
@@ -193,7 +192,7 @@ pub fn run() -> Result<()> {
         APP.with(|a| *a.borrow_mut() = Some(set));
         tick();
         let _ = ShowWindow(hwnd, if crate::testing() { SW_SHOWNOACTIVATE } else { SW_SHOW });
-        // the first start: our bar is there at once, so every choice shows on the real one
+        // first start: turn the bar on
         APP.with(|a| {
             if let Some(s) = a.borrow_mut().as_mut().filter(|s| s.hello.is_some() && !s.sh.cfg.enabled) {
                 s.choose(true);
@@ -204,7 +203,6 @@ pub fn run() -> Result<()> {
             let mut m = MSG::default();
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
                 if m.message == WM_QUIT {
-                    // everything that draws has to go before the program ends
                     if let Some(mut s) = APP.take() {
                         s.flush();
                     }
@@ -228,14 +226,12 @@ pub fn run() -> Result<()> {
     }
 }
 
-// what comes back from the threads that ask around
 enum News {
     Cities(String, Vec<(String, City)>),
     Ai(&'static str, ai::Report),
     Num(String, counts::Count),
 }
 
-// an AI service as this window knows it
 #[derive(Default)]
 struct Seen {
     since: Option<Instant>,
@@ -250,7 +246,7 @@ pub struct Set {
     sh: Shared,
     demo: live::Live,
     page: usize,
-    // the welcome screen: 0 hello, then three steps
+    // 0 hello, then three steps
     hello: Option<usize>,
     enter: Spring,
     scroll: Spring,
@@ -259,7 +255,6 @@ pub struct Set {
     grab: Option<f32>,
     mon: (isize, RECT),
     pics: [Option<ID2D1Bitmap1>; 3],
-    // the little window on the page for animations, when the big example was started, and which way
     toy: Option<(String, warp::Pic)>,
     trip: (f32, bool),
     dirty: bool,
@@ -268,7 +263,7 @@ pub struct Set {
     second: u16,
     unsaved: bool,
     saved: Instant,
-    // the field with the caret, and all fields on the page
+    // active field and all fields
     focus: u64,
     fields: Vec<u64>,
     city: Field,
@@ -277,7 +272,6 @@ pub struct Set {
     key: Field,
     key_for: usize,
     ai: HashMap<&'static str, Seen>,
-    // adding a follower or app tile: which service, and what was typed
     num: Field,
     num_key: Field,
     num_for: usize,
@@ -289,7 +283,6 @@ pub struct Set {
     net: (Sender<News>, Receiver<News>),
     tune: tune::Tune,
     pub jump: bool,
-    // the wallpaper leaves a part of the screen empty
     stripes: bool,
     armed: bool,
     auto: bool,
@@ -369,7 +362,7 @@ impl Set {
         }
     }
 
-    // the big switch: our bar or the one from Windows
+    // our bar or the Windows one
     fn choose(&mut self, on: bool) {
         self.sh.cfg.enabled = on;
         self.dirty = true;
@@ -407,7 +400,6 @@ impl Set {
         }
     }
 
-    // the style of one widget, n = its place in faces::FACES
     fn open_style(&mut self, n: usize) {
         self.go_to(TUNE);
         self.tune_to(tune::WIDGET_TAB);
@@ -574,7 +566,7 @@ impl Set {
         }
     }
 
-    // asks something in the background and wakes the window with the answer
+    // ask in the background
     fn ask(&self, f: impl FnOnce() -> News + Send + 'static) {
         let (tx, h) = (self.net.0.clone(), self.hwnd.0 as isize);
         std::thread::spawn(move || {
@@ -599,7 +591,7 @@ impl Set {
         self.dirty = true;
     }
 
-    // small copies of the wallpaper: sharp, glassy and very soft
+    // wallpaper: sharp, glass, soft
     fn pictures(&mut self) {
         let m = unsafe { MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST) };
         if m.0 as isize == self.mon.0 && self.pics[0].is_some() {
@@ -820,7 +812,6 @@ impl Set {
         }
     }
 
-    // wallpaper corner a preview sits on. Returns the part of the picture that is shown
     fn scene(&self, r: R, zoom: f32) -> R {
         let ph = 1100.0 * (self.mon.1.bottom - self.mon.1.top) as f32 / self.wide();
         let w = 1100.0 * 0.62 / zoom;
@@ -832,7 +823,7 @@ impl Set {
         src
     }
 
-    // a working copy of the bar, only smaller. t = the whole theme, not just the part for this window
+    // small copy of the bar
     #[allow(clippy::too_many_arguments)]
     fn mini(&mut self, t: &Theme, look: Icons, items: &[String], at: (f32, f32), k: f32, card: R, src: R, seed: u64) {
         let th = &t.on(Area::Bar);
@@ -842,7 +833,6 @@ impl Set {
         let body = R::new(at.0 - total / 2.0, at.1 - tall, total, tall);
         self.mini_in(t, look, items, at, k, body, body.x, th.rad(K::BarR), card, src, seed);
     }
-    // the same with a body of any width. left = where the tiles begin
     #[allow(clippy::too_many_arguments)]
     fn mini_in(&mut self, t: &Theme, look: Icons, items: &[String], at: (f32, f32), k: f32, body: R, left: f32, rad: Rad, card: R, src: R, seed: u64) {
         let th = &t.on(Area::Bar);
@@ -887,7 +877,6 @@ impl Set {
     fn mini_width(&self, th: &Theme, items: &[String]) -> f32 {
         self.mini_widths(th, items).iter().sum::<f32>() + th.v(K::BarGap) * (items.len().max(1) - 1) as f32 + th.v(K::BarPad) * 2.0
     }
-    // the wallpaper behind glass. r lies on card, which shows src of the picture
     fn shine(&self, th: &Theme, r: R, rad: Rad, card: R, src: R) {
         if !th.glass {
             return;
@@ -1020,7 +1009,6 @@ impl Set {
             let q = R::new(r.x + 5.0, r.y + 5.0, r.w - 10.0, ih - 5.0);
             self.ui.pen.clip_round(q, rad(th).more(-4.0));
             let src = self.scene(q, 1.0 + 0.04 * v);
-            // in the shape the user made, but with the colours of the theme
             let t = &dress(t, &shape);
             let s = ((q.w - 24.0) / self.mini_width(t, &items).max(482.0)).min((q.h - 10.0) / bar_h(t));
             let look = t.look(&self.sh.cfg.icons);
@@ -1173,7 +1161,6 @@ impl Set {
         let c = self.sh.cfg.clone();
         let on = c.fly > 0;
 
-        // the big one runs with the real speed, away and back
         let dt = self.ui.dt * 1000.0;
         let (go, back) = (c.fly_ms, c.fly_back_ms);
         let mut play = None;
@@ -1218,7 +1205,6 @@ impl Set {
         }
         y = r.b() + 20.0;
 
-        // the choice, each one shows itself under the mouse
         y = head(&self.ui.pen, th, x, y, "When a window gets minimized");
         let gap = 14.0;
         let cw = (w - gap * 3.0) / 4.0;
@@ -1235,7 +1221,6 @@ impl Set {
             let win = R::new(q.cx() - wh * 0.8, q.y + q.h * 0.08, wh * 1.607, wh);
             let to = R::mid(q.cx() + q.w * 0.12, q.b() - q.h * 0.10, q.h * 0.11, q.h * 0.11);
             self.ui.pen.fill(to, to.w * 0.28, C::w(0.85));
-            // stands still half way, the mouse makes it go
             let run = self.ui.go(sub(k, 9), v.round(), Feel(0.55, 1.0)).clamp(0.0, 1.0);
             let t = if i == 0 { 0.0 } else { let a = 0.42 + run * 2.0; if a <= 1.0 { a } else if a < 1.16 { 1.0 } else { ((2.42 - a) / 1.26 * 1.0).max(0.0) } };
             warp::draw(&self.ui.pen, &toy, i, win, to, t, c.fly_bend);
@@ -1489,7 +1474,6 @@ impl Set {
         }
     }
 
-    // asks a service for its numbers, to show here that it works
     fn check(&mut self, m: &'static ai::Maker) {
         let s = self.ai.entry(m.id).or_default();
         if crate::testing() {
@@ -1610,11 +1594,9 @@ impl Set {
                     }
                 }
                 y += TALL + GAP;
-                // the line to add one opens right under the card
                 let here = line.contains(&self.num_for);
                 let k = sub(id("num-line"), (g * 20 + l) as u64);
                 let open = self.ui.go(k, (here && self.num_open) as u32 as f32, SLIDE).clamp(0.0, 1.0);
-                // what the key has to be able to do
                 let help = if here && !self.num_has { counts::KINDS[self.num_for].help } else { "" };
                 let more = if help.is_empty() { 0.0 } else { self.ui.pen.g.lay(help, self.ui.pen.fit(12.0), 500, w - 36.0, true).h + 13.0 };
                 let full = self.ui.go(sub(k, 1), 58.0 + more, SLIDE);
@@ -1718,7 +1700,7 @@ impl Set {
         if s.is_empty() {
             return;
         }
-        // this one is a file, its path or what is in it are both fine
+        // path or content
         if m.id == "searchconsole" {
             if !s.starts_with('{') {
                 s = std::fs::read_to_string(self.num_key.s.trim().trim_matches('"')).unwrap_or_default();
@@ -1739,7 +1721,7 @@ impl Set {
             self.num_add();
         }
     }
-    // asks once, so only tiles that work end up on the bar
+    // only add it if it works
     fn num_add(&mut self) {
         let m = &counts::KINDS[self.num_for];
         let name = counts::clean(m.id, &self.num.s);
@@ -1775,7 +1757,6 @@ impl Set {
         }
     }
 
-    // the lower half of a service: how it is doing, and its key
     fn ai_line(&mut self, th: &Theme, i: usize, m: &'static ai::Maker, k: u64, r: R) {
         let seen = self.ai.entry(m.id).or_default();
         let (since, has, rep) = (seen.since, seen.key, seen.rep.clone());
@@ -1892,7 +1873,6 @@ impl Set {
         y + self.ui.pen.para(s, x + 4.0, y, (w - 8.0).min(660.0), 12.0, 500, th.dim)
     }
 
-    // clickable card, returns how much it is hovered
     fn card(&mut self, th: &Theme, k: u64, r: R, on: bool) -> f32 {
         let ui = &mut self.ui;
         ui.hit(k, r);
@@ -1969,7 +1949,6 @@ fn group(p: &Pen, th: &Theme, r: R, rows: usize) {
 fn row(p: &Pen, th: &Theme, x: f32, y: f32, w: f32, label: &str, note: &str) -> R {
     row_with(p, th, R::new(x, y, w, row_h()), label, note, 330.0)
 }
-// room = what the note leaves free on the right
 fn row_with(p: &Pen, th: &Theme, r: R, label: &str, note: &str, room: f32) -> R {
     let (x, w) = (r.x, r.w);
     if note.is_empty() {
@@ -1992,7 +1971,6 @@ fn input(ui: &mut Ui, th: &Theme, k: u64, b: R, f: &mut Field, icon: &'static st
     f.draw(ui, th, k, R::new(b.x + 32.0, b.y, b.w - 44.0, b.h), 13.0, hint, on);
 }
 
-// the sunken base of fields, segments and steppers
 fn well(p: &Pen, th: &Theme, r: R, h: f32) {
     p.fill(r, th.v(K::WinIn), th.track.a(0.42 + 0.25 * h));
     if th.bevel {
@@ -2111,7 +2089,7 @@ fn button(ui: &mut Ui, th: &Theme, k: u64, r: R, s: &str) -> bool {
     ui.clicked(k)
 }
 
-// the window drawn in memory, for the test scripts
+// for the test scripts
 #[cfg(debug_assertions)]
 pub struct Stage(Set);
 #[cfg(debug_assertions)]

@@ -1,4 +1,4 @@
-// Paints the weather as a small landscape. Slow, so it happens aside and the picture gets kept
+// Weather pictures, painted in the background
 use crate::{live::Weather, wallpaper::Rgba};
 use std::sync::{Arc, Mutex};
 
@@ -6,25 +6,22 @@ use std::sync::{Arc, Mutex};
 pub struct Scene {
     pub code: u32,
     pub day: bool,
-    // the sun is about to go down, or to come up
     pub low_sun: bool,
     // 0 = new moon, 0.5 = full
     pub moon: f32,
 }
 
 type Key = (Scene, usize, usize, u32);
-// what is finished, and if one is being painted
 static DONE: Mutex<(Vec<(Key, Arc<Rgba>)>, bool)> = Mutex::new((vec![], false));
 
 pub fn scene(v: &Weather) -> Scene {
     let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() / 86400.0);
-    // from the new moon of 6 January 2000
+    // new moon on 6 January 2000
     let moon = (((days - 10962.7597) / 29.530588).rem_euclid(1.0) * 30.0).round() as f32 / 30.0;
     let low_sun = v.code <= 2 && v.hours.iter().take(2).any(|h| h.day != v.day);
     Scene { code: v.code, day: v.day, low_sun, moon: if v.day || v.code > 2 { 0.0 } else { moon } }
 }
 
-// the picture, or the last one until the new one is ready
 pub fn picture(s: Scene, w: usize, h: usize, k: f32) -> Option<Arc<Rgba>> {
     if w < 8 || h < 8 || w * h > 4_000_000 {
         return None;
@@ -32,7 +29,6 @@ pub fn picture(s: Scene, w: usize, h: usize, k: f32) -> Option<Arc<Rgba>> {
     let key = (s, w, h, (k * 1000.0) as u32);
     let mut d = DONE.lock().unwrap();
     if let Some(i) = d.0.iter().position(|p| p.0 == key) {
-        // the ones in use stay at the end
         let p = d.0.remove(i);
         d.0.push(p.clone());
         return Some(p.1);
@@ -90,13 +86,12 @@ fn fbm(mut x: f32, mut y: f32, n: i32) -> f32 {
         s += noise(x, y) * a;
         all += a;
         a *= 0.5;
-        // turned a little each time, else a grid shows
+        // turn it, or a grid shows
         (x, y) = (x * 1.62 + y * 1.18 + 3.7, y * 1.62 - x * 1.18 + 9.2);
     }
     s / all
 }
 
-// one heap of cloud: middle, bottom, half width, height
 struct Heap(f32, f32, f32, f32);
 
 fn heap(h: &Heap, x: f32, y: f32, n: i32) -> f32 {
@@ -104,7 +99,6 @@ fn heap(h: &Heap, x: f32, y: f32, n: i32) -> f32 {
     if u.abs() > 1.5 || !(-0.5..1.7).contains(&v) {
         return 0.0;
     }
-    // towers of different height on a flat bottom
     let top = (1.0 - u * u).max(0.0).sqrt() * (0.45 + 0.75 * noise(x * 0.11 + h.0, h.1));
     let puff = fbm(x * 0.17 + h.0, y * 0.2 + h.1, n) - 0.5;
     let up = top - v + puff * 1.15;
@@ -164,7 +158,6 @@ pub fn paint(w: usize, h: usize, k: f32, s: &Scene) -> Vec<u8> {
         2 => vec![Heap(fw - 74.0, fh * 0.40, 11.0, 6.0), Heap(fw - 4.0, fh * 0.66, 15.0, 13.0), Heap(fw - 32.0, fh * 0.80, 23.0, 20.0)],
         _ => vec![],
     };
-    // hills, the far ones first: how high, how rough, how much haze
     let ridge = |x: f32, i: i32| match i {
         0 => fh - 7.5 - 7.0 * (fbm(x * 0.035 + 11.0, 2.0, 4) - 0.35),
         1 => fh - 4.5 - 6.0 * (fbm(x * 0.055 + 31.0, 7.0, 4) - 0.42),
@@ -200,12 +193,10 @@ pub fn paint(w: usize, h: usize, k: f32, s: &Scene) -> Vec<u8> {
 
             if clear {
                 if !s.day {
-                    // a band of faint stars from corner to corner
                     let band = (-((x - fw * 0.55) * 0.42 + (y - fh * 0.4)).powi(2) / 130.0).exp();
                     c = add(c, hex(0x8790d8), band * 0.20 * fbm(x * 0.09, y * 0.12, 4) * (1.0 - t));
                 }
                 let (a, b) = if s.day { (0.42, 0.30) } else { (0.10 + 0.2 * lit_part(s.moon), 0.06) };
-                // the dark part of the moon must not shine
                 let e = if s.day { d } else { d.max(MOON) };
                 c = add(c, glow, a * (-e / 7.0).exp() + b * (-e / 24.0).exp());
                 if s.low_sun {
@@ -217,18 +208,15 @@ pub fn paint(w: usize, h: usize, k: f32, s: &Scene) -> Vec<u8> {
                     let disc = if s.low_sun { mix(hex(0xfff0c4), hex(0xffc46a), rim) } else { mix(hex(0xffffff), hex(0xfff0b4), rim) };
                     c = mix(c, disc, step(7.0 + 0.7 / k, 7.0 - 0.7 / k, d));
                 }
-                // thin ice clouds, drawn out by the wind
                 let thin = fbm(x * 0.030 + y * 0.05, y * 0.30 - x * 0.055 + 4.0, 5);
                 let some = step(0.42, 0.66, noise(x * 0.028 + 7.0, y * 0.06 + 1.0));
                 let much = if s.code == 0 { 0.30 } else { 0.48 } * some * if s.day { 1.0 } else { 0.6 };
                 c = mix(c, l.lit, much * step(0.44, 0.80, thin) * (1.0 - t * 0.6));
             } else {
-                // a closed cover that gets flatter towards the horizon
                 let far = 1.0 / (0.42 + (1.0 - t) * 0.75);
                 let (u, v) = ((x - fw * 0.5) * far.sqrt() * 0.056 + 40.0, far * 2.7);
                 let bend = 0.55 * fbm(u * 1.1, v * 1.3, 3);
                 let q = fbm(u + bend, v + bend * 0.6, 5);
-                // lit from above, so every bulge has a darker belly
                 let e = fbm(u + bend + 0.05, v + bend * 0.6 + 0.20, 4);
                 let edge = ((e - q) * 2.3).clamp(-0.32, 0.40);
                 let m = 0.16 + 0.55 * step(0.26, 0.74, q) + edge;
@@ -242,7 +230,6 @@ pub fn paint(w: usize, h: usize, k: f32, s: &Scene) -> Vec<u8> {
                 if fog && s.day {
                     c = mix(c, hex(0xf2f0e6), 0.55 * step(6.8, 5.8, d));
                 } else if fog {
-                    // the moon behind it is only a bright spot
                     c = add(c, hex(0xb4c0d8), 0.30 * (-d / 8.0).exp() + 0.10 * (-d / 26.0).exp());
                 }
             }
@@ -252,14 +239,12 @@ pub fn paint(w: usize, h: usize, k: f32, s: &Scene) -> Vec<u8> {
                 if a < 0.004 {
                     continue;
                 }
-                // how much cloud lies between here and the light
                 let (ux, uy) = (-dx / d.max(1.0), -dy / d.max(1.0));
                 let (ux, uy) = if s.low_sun { (ux, uy) } else { (ux * 0.55, (uy - 0.9).max(-1.0)) };
                 let thick: f32 = [1.3, 3.0, 5.6].iter().map(|m| heap(q, x + ux * m, y + uy * m, 4)).sum();
                 let light = (-thick * 0.62).exp();
                 let low = ((q.1 - y) / q.3).clamp(0.0, 1.0);
                 let mut e = mix(l.dark, l.lit, (0.16 + 0.95 * light + 0.26 * low).min(1.0));
-                // thin edges in front of the light shine
                 e = add(e, glow, (1.0 - a) * 0.5 * (-d / 13.0).exp());
                 c = mix(c, e, a * 0.97);
             }
@@ -307,7 +292,6 @@ pub fn paint(w: usize, h: usize, k: f32, s: &Scene) -> Vec<u8> {
         bolt(&mut px, w, h, k, (fw - 30.0, fh * 0.28), &ground);
     }
     if rain {
-        // slanted veils far away, then drops at three distances
         let many = if hard { 1.0 } else { 0.62 };
         for (n, (len, wide, a, count)) in [(3.0, 0.45, 0.30, 0.050), (5.2, 0.6, 0.42, 0.026), (8.5, 0.85, 0.55, 0.0085)].into_iter().enumerate() {
             for i in 0..(fw * fh * count * many) as i32 {
@@ -337,7 +321,7 @@ pub fn paint(w: usize, h: usize, k: f32, s: &Scene) -> Vec<u8> {
         let (x, y) = ((i % w) as f32 / k, (i / w) as f32 / k);
         // darker behind the words
         let shade = 1.0 - dark * step(106.0, 30.0, x) * (0.75 + 0.25 * (y / fh));
-        // a little grain, else soft colours show steps
+        // grain, or steps show
         let g = (rnd(i as i32, 900) - 0.5) / 160.0;
         out.extend(c.iter().map(|v| ((v * shade + g).clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
         out.push(255);
@@ -371,7 +355,6 @@ fn streak(px: &mut [V], w: usize, h: usize, k: f32, p0: (f32, f32), p1: (f32, f3
     over(px, w, h, k, (p0.0.min(p1.0) - e, p0.1.min(p1.1) - e, p0.0.max(p1.0) + e, p0.1.max(p1.1) + e), |x, y, p| {
         let t = (((x - p0.0) * dx + (y - p0.1) * dy) / l2).clamp(0.0, 1.0);
         let d = (x - p0.0 - dx * t).hypot(y - p0.1 - dy * t);
-        // bright at the lower end, like something that falls
         mix(p, c, a * (0.15 + 0.85 * t) * ((e - d) * k).clamp(0.0, 1.0))
     });
 }
@@ -408,7 +391,6 @@ fn moon(px: &mut [V], w: usize, h: usize, k: f32, at: (f32, f32), s: &Scene, hea
         if edge <= 0.0 {
             return p;
         }
-        // tilted a little, like it is in the sky
         let (tu, tv) = (u * 0.94 + v * 0.34, v * 0.94 - u * 0.34);
         let z = (1.0 - d * d).max(0.0).sqrt();
         let lit = step(-0.04, 0.22, tu * light[0] + z * light[2]);
